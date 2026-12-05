@@ -8,9 +8,13 @@ import {
   Modal,
   TextInput,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Cliente } from '../../domain/entities/Cliente';
 import { Produto } from '../../domain/entities/Produto';
+import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
+import { formatarMoeda } from '../../domain/utils/moeda';
 import { CardCliente } from '../components/CardCliente';
 import { ModalDetalhesCliente } from '../components/ModalDetalhesCliente';
 
@@ -18,12 +22,14 @@ import { GerenciarAtendimentosUseCase } from '../../domain/usecases/GerenciarAte
 import { AdicionarProdutoClienteUseCase } from '../../domain/usecases/AdicionarProdutoClienteUseCase';
 import { FinalizarContaUseCase } from '../../domain/usecases/FinalizarContaUseCase';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
+import { GerenciarPurrinhaUseCase } from '../../domain/usecases/GerenciarPurrinhaUseCase';
 
 interface TelaPrincipalProps {
   gerenciarAtendimentosUC: GerenciarAtendimentosUseCase;
   adicionarProdutoUC: AdicionarProdutoClienteUseCase;
   finalizarContaUC: FinalizarContaUseCase;
   controlarCardapioUC: ControlarCardapioEstoqueUseCase;
+  gerenciarPurrinhaUC: GerenciarPurrinhaUseCase;
   aoIrParaCardapio: () => void;
   aoIrParaPurrinha: () => void;
 }
@@ -33,6 +39,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   adicionarProdutoUC,
   finalizarContaUC,
   controlarCardapioUC,
+  gerenciarPurrinhaUC,
   aoIrParaCardapio,
   aoIrParaPurrinha,
 }) => {
@@ -44,59 +51,174 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   const [nomeNovoCliente, setNomeNovoCliente] = useState('');
 
   const [produtosFiltrados, setProdutosFiltrados] = useState<Produto[]>([]);
+  const [rotuloBotaoPurrinha, setRotuloBotaoPurrinha] = useState('🎲 Purrinha');
 
   const [modalPurrinhaVisivel, setModalPurrinhaVisivel] = useState(false);
   const [clientePerdedorPurrinha, setClientePerdedorPurrinha] = useState<Cliente | null>(null);
   const [opcoesComboPurrinha, setOpcoesComboPurrinha] = useState<Produto[]>([]);
 
   const [clienteRecemPago, setClienteRecemPago] = useState<Cliente | null>(null);
-  const timerDesfazerRef = useRef<NodeJS.Timeout | null>(null);
+  const [processando, setProcessando] = useState(false);
 
-  const carregarClientes = useCallback(async () => {
-    try {
-      const lista = await gerenciarAtendimentosUC.listarClientesAtivos();
-      setClientesAtivos(lista);
-    } catch (erro: any) {
-      Alert.alert('Erro', erro.message || 'Falha ao carregar atendimentos.');
+  const timerDesfazerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clienteRecemPagoRef = useRef<Cliente | null>(null);
+  const montadoRef = useRef(true);
+
+  const atualizarClienteRecemPago = (cliente: Cliente | null) => {
+    clienteRecemPagoRef.current = cliente;
+    if (montadoRef.current) {
+      setClienteRecemPago(cliente);
     }
-  }, [gerenciarAtendimentosUC]);
+  };
+
+  const finalizarPendenciaImediatamente = useCallback(async () => {
+    if (timerDesfazerRef.current) {
+      clearTimeout(timerDesfazerRef.current);
+      timerDesfazerRef.current = null;
+    }
+
+    const pendente = clienteRecemPagoRef.current;
+    if (pendente) {
+      atualizarClienteRecemPago(null);
+      try {
+        await finalizarContaUC.arquivarDefinitivamente(pendente.getPedido().getId());
+      } catch (erro: unknown) {
+        const msg =
+          erro instanceof Error ? erro.message : 'Falha ao arquivar conta finalizada.';
+        if (montadoRef.current) {
+          Alert.alert('Erro', msg);
+        }
+      }
+    }
+  }, [finalizarContaUC]);
+
+  const carregarDadosIniciais = useCallback(async () => {
+    try {
+      const [lista, combos] = await Promise.all([
+        gerenciarAtendimentosUC.listarClientesAtivos(),
+        adicionarProdutoUC.listarOpcoesPurrinha(),
+      ]);
+
+      if (!montadoRef.current) return;
+
+      setClientesAtivos(lista);
+      if (combos.length === 1) {
+        setRotuloBotaoPurrinha(`🎲 Purrinha (+${combos[0].getQtdPromocao()})`);
+      } else {
+        setRotuloBotaoPurrinha('🎲 Purrinha');
+      }
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Falha ao carregar atendimentos.';
+      if (montadoRef.current) {
+        Alert.alert('Erro', msg);
+      }
+    }
+  }, [gerenciarAtendimentosUC, adicionarProdutoUC]);
 
   useEffect(() => {
-    carregarClientes();
-    return () => {
-      if (timerDesfazerRef.current) clearTimeout(timerDesfazerRef.current);
+    let ativo = true;
+    montadoRef.current = true;
+
+    const carregar = async () => {
+      try {
+        const [lista, combos] = await Promise.all([
+          gerenciarAtendimentosUC.listarClientesAtivos(),
+          adicionarProdutoUC.listarOpcoesPurrinha(),
+        ]);
+
+        if (!ativo) return;
+
+        setClientesAtivos(lista);
+        if (combos.length === 1) {
+          setRotuloBotaoPurrinha(`🎲 Purrinha (+${combos[0].getQtdPromocao()})`);
+        } else {
+          setRotuloBotaoPurrinha('🎲 Purrinha');
+        }
+      } catch (erro: unknown) {
+        const msg = erro instanceof Error ? erro.message : 'Falha ao carregar atendimentos.';
+        if (ativo) {
+          Alert.alert('Erro', msg);
+        }
+      }
     };
-  }, [carregarClientes]);
+
+    void carregar();
+
+    return () => {
+      ativo = false;
+      montadoRef.current = false;
+      if (timerDesfazerRef.current) {
+        clearTimeout(timerDesfazerRef.current);
+        timerDesfazerRef.current = null;
+      }
+    };
+  }, [gerenciarAtendimentosUC, adicionarProdutoUC]);
+
+  const atualizarClienteSelecionado = async (clienteId: number) => {
+    const atualizado = await gerenciarAtendimentosUC.visualizarDetalhesConsumo(clienteId);
+    if (montadoRef.current) {
+      setClienteSelecionado(atualizado);
+    }
+  };
+
+  const handleNavegarParaCardapio = async () => {
+    if (processando) return;
+    setProcessando(true);
+    try {
+      await finalizarPendenciaImediatamente();
+      aoIrParaCardapio();
+    } finally {
+      if (montadoRef.current) setProcessando(false);
+    }
+  };
+
+  const handleNavegarParaPurrinha = async () => {
+    if (processando) return;
+    setProcessando(true);
+    try {
+      await finalizarPendenciaImediatamente();
+      aoIrParaPurrinha();
+    } finally {
+      if (montadoRef.current) setProcessando(false);
+    }
+  };
 
   const handleCriarCliente = async () => {
+    if (processando) return;
+    setProcessando(true);
     try {
       await gerenciarAtendimentosUC.abrirAtendimento(nomeNovoCliente);
       setNomeNovoCliente('');
       setModalNovoClienteVisivel(false);
-      await carregarClientes();
-    } catch (erro: any) {
-      Alert.alert('Atenção', erro.message);
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Não foi possível abrir o atendimento.';
+      Alert.alert('Atenção', msg);
+    } finally {
+      if (montadoRef.current) setProcessando(false);
     }
   };
 
   const handleClicarNoCard = async (cliente: Cliente) => {
+    if (processando) return;
     try {
-      const clienteAtualizado = await gerenciarAtendimentosUC.visualizarDetalhesConsumo(
-        cliente.getId()
-      );
-      setClienteSelecionado(clienteAtualizado);
+      await atualizarClienteSelecionado(cliente.getId());
       setModalDetalhesVisivel(true);
-    } catch (erro: any) {
-      Alert.alert('Erro', erro.message);
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao abrir comanda.';
+      Alert.alert('Erro', msg);
     }
   };
 
   const handleBuscarProduto = async (termo: string) => {
     try {
       const lista = await controlarCardapioUC.buscarProdutosPorNome(termo);
-      setProdutosFiltrados(lista);
-    } catch (erro: any) {
-      Alert.alert('Erro', erro.message);
+      if (montadoRef.current) {
+        setProdutosFiltrados(lista);
+      }
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao buscar produtos.';
+      Alert.alert('Erro', msg);
     }
   };
 
@@ -113,18 +235,64 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       }
 
       if (clienteSelecionado) {
-        const atualizado = await gerenciarAtendimentosUC.visualizarDetalhesConsumo(
-          clienteSelecionado.getId()
-        );
-        setClienteSelecionado(atualizado);
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
       }
-      await carregarClientes();
-    } catch (erro: any) {
-      Alert.alert('Erro ao adicionar item', erro.message);
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao adicionar item.';
+      Alert.alert('Erro ao adicionar item', msg);
+    }
+  };
+
+  const handleAjustarQuantidadeItem = async (
+    pedidoId: number,
+    itemId: number,
+    delta: number
+  ) => {
+    try {
+      const resultado = await adicionarProdutoUC.ajustarQuantidadeItem(pedidoId, itemId, delta);
+
+      if (resultado.emitirAlertaEstoqueZerado && resultado.mensagemAlerta) {
+        Alert.alert('Aviso de Estoque', resultado.mensagemAlerta);
+      }
+
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao atualizar item.';
+      Alert.alert('Erro', msg);
+    }
+  };
+
+  const handlePagarSomentePurrinha = async (cliente: Cliente) => {
+    try {
+      await gerenciarPurrinhaUC.pagarSomentePurrinha(cliente.getPedido().getId());
+      await atualizarClienteSelecionado(cliente.getId());
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao quitar a Purrinha.';
+      Alert.alert('Erro', msg);
+    }
+  };
+
+  const handleEstornarRodadaPurrinha = async (rodada: RodadaPurrinha) => {
+    try {
+      await adicionarProdutoUC.estornarRodadaPurrinha(rodada.getId());
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao estornar rodada de Purrinha.';
+      Alert.alert('Erro', msg);
     }
   };
 
   const confirmarComboPurrinha = async (cliente: Cliente, produtoCombo: Produto) => {
+    if (processando) return;
+    setProcessando(true);
     try {
       const resultado = await adicionarProdutoUC.registrarDerrotaPurrinha(
         cliente.getPedido().getId(),
@@ -136,13 +304,17 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       if (resultado.emitirAlertaEstoqueZerado && resultado.mensagemAlerta) {
         Alert.alert('Aviso de Estoque', resultado.mensagemAlerta);
       }
-      await carregarClientes();
-    } catch (erro: any) {
-      Alert.alert('Atenção', erro.message);
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Falha ao registrar Purrinha.';
+      Alert.alert('Atenção', msg);
+    } finally {
+      if (montadoRef.current) setProcessando(false);
     }
   };
 
   const handlePerderPurrinha = async (cliente: Cliente) => {
+    if (processando) return;
     try {
       const combosDisponiveis = await adicionarProdutoUC.listarOpcoesPurrinha();
 
@@ -156,15 +328,17 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
       if (combosDisponiveis.length === 1) {
         const unicoCombo = combosDisponiveis[0];
-        const precoFormatado = unicoCombo.getPrecoPromocao().toFixed(2).replace('.', ',');
+        const precoFormatado = formatarMoeda(unicoCombo.getPrecoPromocao());
         Alert.alert(
           '🎲 Perdeu na Purrinha!',
-          `Adicionar ${unicoCombo.getQtdPromocao()}x ${unicoCombo.getNome()} (+R$ ${precoFormatado}) na conta de "${cliente.getNome()}"?`,
+          `Adicionar ${unicoCombo.getQtdPromocao()}x ${unicoCombo.getNome()} (+${precoFormatado}) na conta de "${cliente.getNome()}"?`,
           [
             { text: 'Cancelar', style: 'cancel' },
             {
-              text: `Confirmar (+R$ ${precoFormatado})`,
-              onPress: () => confirmarComboPurrinha(cliente, unicoCombo),
+              text: `Confirmar (+${precoFormatado})`,
+              onPress: () => {
+                void confirmarComboPurrinha(cliente, unicoCombo);
+              },
             },
           ]
         );
@@ -174,49 +348,68 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       setClientePerdedorPurrinha(cliente);
       setOpcoesComboPurrinha(combosDisponiveis);
       setModalPurrinhaVisivel(true);
-    } catch (erro: any) {
-      Alert.alert('Erro', erro.message);
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao listar combos.';
+      Alert.alert('Erro', msg);
     }
   };
 
   const handleMarcarComoPago = async (cliente: Cliente) => {
+    if (processando) return;
+    setProcessando(true);
     try {
-      if (timerDesfazerRef.current && clienteRecemPago) {
-        clearTimeout(timerDesfazerRef.current);
-        await finalizarContaUC.arquivarDefinitivamente(
-          clienteRecemPago.getPedido().getId()
-        );
-      }
+      await finalizarPendenciaImediatamente();
 
       const pedidoId = cliente.getPedido().getId();
       await finalizarContaUC.concluirPagamento(pedidoId);
-      setClienteRecemPago(cliente);
-      await carregarClientes();
+      atualizarClienteRecemPago(cliente);
+      await carregarDadosIniciais();
 
-      timerDesfazerRef.current = setTimeout(async () => {
-        await finalizarContaUC.arquivarDefinitivamente(pedidoId);
-        setClienteRecemPago(null);
-        timerDesfazerRef.current = null;
+      timerDesfazerRef.current = setTimeout(() => {
+        void (async () => {
+          try {
+            await finalizarContaUC.arquivarDefinitivamente(pedidoId);
+          } catch (erro: unknown) {
+            const msg =
+              erro instanceof Error ? erro.message : 'Erro ao arquivar comanda.';
+            if (montadoRef.current) {
+              Alert.alert('Erro', msg);
+            }
+          } finally {
+            timerDesfazerRef.current = null;
+            if (clienteRecemPagoRef.current?.getPedido().getId() === pedidoId) {
+              atualizarClienteRecemPago(null);
+            }
+          }
+        })();
       }, 5000);
-    } catch (erro: any) {
-      Alert.alert('Erro', erro.message);
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao finalizar conta.';
+      Alert.alert('Erro', msg);
+    } finally {
+      if (montadoRef.current) setProcessando(false);
     }
   };
 
   const handleDesfazerPagamento = async () => {
-    if (!clienteRecemPago) return;
+    const pendente = clienteRecemPagoRef.current;
+    if (!pendente || processando) return;
 
+    setProcessando(true);
     try {
       if (timerDesfazerRef.current) {
         clearTimeout(timerDesfazerRef.current);
         timerDesfazerRef.current = null;
       }
 
-      await finalizarContaUC.desfazerPagamento(clienteRecemPago.getPedido().getId());
-      setClienteRecemPago(null);
-      await carregarClientes();
-    } catch (erro: any) {
-      Alert.alert('Erro ao desfazer', erro.message);
+      await finalizarContaUC.desfazerPagamento(pendente.getPedido().getId());
+      atualizarClienteRecemPago(null);
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao desfazer pagamento.';
+      Alert.alert('Erro ao desfazer', msg);
+    } finally {
+      if (montadoRef.current) setProcessando(false);
     }
   };
 
@@ -225,11 +418,23 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       <View style={styles.barraSuperior}>
         <Text style={styles.tituloApp}>COMANDAS</Text>
         <View style={styles.botoesTopo}>
-          <TouchableOpacity style={styles.botaoPurrinhaTopo} onPress={aoIrParaPurrinha}>
+          <TouchableOpacity
+            style={styles.botaoPurrinhaTopo}
+            disabled={processando}
+            onPress={() => {
+              void handleNavegarParaPurrinha();
+            }}
+          >
             <Text style={styles.textoBotaoPurrinhaTopo}>🎲 PURRINHA</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.botaoCardapio} onPress={aoIrParaCardapio}>
+          <TouchableOpacity
+            style={styles.botaoCardapio}
+            disabled={processando}
+            onPress={() => {
+              void handleNavegarParaCardapio();
+            }}
+          >
             <Text style={styles.textoBotaoCardapio}>📋 CARDÁPIO</Text>
           </TouchableOpacity>
         </View>
@@ -240,7 +445,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
           <Text style={styles.iconeVazio}>🍻</Text>
           <Text style={styles.tituloVazio}>Nenhum cliente no momento</Text>
           <Text style={styles.subtituloVazio}>
-            Toque no botão "+" abaixo para iniciar o primeiro atendimento na rua.
+            Toque no botão &quot;+&quot; abaixo para iniciar o primeiro atendimento na rua.
           </Text>
         </View>
       ) : (
@@ -252,6 +457,8 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
           renderItem={({ item }) => (
             <CardCliente
               cliente={item}
+              rotuloBotaoPurrinha={rotuloBotaoPurrinha}
+              desabilitado={processando}
               aoClicarNoCard={handleClicarNoCard}
               aoMarcarComoPago={handleMarcarComoPago}
               aoPerderPurrinha={handlePerderPurrinha}
@@ -263,9 +470,13 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       {clienteRecemPago && (
         <View style={styles.barraDesfazer}>
           <Text style={styles.textoDesfazer} numberOfLines={1}>
-            Conta de "{clienteRecemPago.getNome()}" finalizada.
+            Conta de &quot;{clienteRecemPago.getNome()}&quot; finalizada.
           </Text>
-          <TouchableOpacity onPress={handleDesfazerPagamento} style={styles.botaoDesfazer}>
+          <TouchableOpacity
+            onPress={handleDesfazerPagamento}
+            disabled={processando}
+            style={styles.botaoDesfazer}
+          >
             <Text style={styles.textoBotaoDesfazer}>DESFAZER</Text>
           </TouchableOpacity>
         </View>
@@ -274,6 +485,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       <TouchableOpacity
         style={styles.botaoFlutuanteMais}
         activeOpacity={0.85}
+        disabled={processando}
         onPress={() => setModalNovoClienteVisivel(true)}
       >
         <Text style={styles.iconeMais}>+</Text>
@@ -283,9 +495,14 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         visible={modalNovoClienteVisivel}
         transparent={true}
         animationType="fade"
-        onRequestClose={() => setModalNovoClienteVisivel(false)}
+        onRequestClose={() => {
+          if (!processando) setModalNovoClienteVisivel(false);
+        }}
       >
-        <View style={styles.fundoModalNovo}>
+        <KeyboardAvoidingView
+          style={styles.fundoModalNovo}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.caixaModalNovo}>
             <Text style={styles.tituloModalNovo}>Novo Atendimento</Text>
             <TextInput
@@ -294,10 +511,15 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
               value={nomeNovoCliente}
               onChangeText={setNomeNovoCliente}
               autoFocus={true}
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                void handleCriarCliente();
+              }}
             />
             <View style={styles.botoesModalNovo}>
               <TouchableOpacity
                 style={[styles.botaoModal, styles.botaoCancelar]}
+                disabled={processando}
                 onPress={() => {
                   setNomeNovoCliente('');
                   setModalNovoClienteVisivel(false);
@@ -307,21 +529,30 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.botaoModal, styles.botaoSalvar]}
+                style={[
+                  styles.botaoModal,
+                  styles.botaoSalvar,
+                  processando && styles.botaoDesabilitado,
+                ]}
+                disabled={processando}
                 onPress={handleCriarCliente}
               >
-                <Text style={styles.textoBotaoSalvar}>ABRIR CONTA</Text>
+                <Text style={styles.textoBotaoSalvar}>
+                  {processando ? 'ABRINDO...' : 'ABRIR CONTA'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal
         visible={modalPurrinhaVisivel}
         transparent={true}
         animationType="fade"
-        onRequestClose={() => setModalPurrinhaVisivel(false)}
+        onRequestClose={() => {
+          if (!processando) setModalPurrinhaVisivel(false);
+        }}
       >
         <View style={styles.fundoModalNovo}>
           <View style={styles.caixaModalNovo}>
@@ -335,26 +566,33 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
             {opcoesComboPurrinha.map((prod) => (
               <TouchableOpacity
                 key={prod.getId()}
-                style={styles.botaoOpcaoCombo}
-                onPress={() =>
-                  clientePerdedorPurrinha &&
-                  confirmarComboPurrinha(clientePerdedorPurrinha, prod)
-                }
+                style={[styles.botaoOpcaoCombo, processando && styles.botaoDesabilitado]}
+                disabled={processando}
+                onPress={() => {
+                  if (clientePerdedorPurrinha) {
+                    void confirmarComboPurrinha(clientePerdedorPurrinha, prod);
+                  }
+                }}
               >
-                <View>
+                <View style={styles.infoOpcaoCombo}>
                   <Text style={styles.nomeOpcaoCombo}>{prod.getNome()}</Text>
                   <Text style={styles.detalheOpcaoCombo}>
                     Leva {prod.getQtdPromocao()} unidades (Estoque: {prod.getQuantidadeEstoque()})
                   </Text>
                 </View>
                 <Text style={styles.valorOpcaoCombo}>
-                  + R$ {prod.getPrecoPromocao().toFixed(2).replace('.', ',')}
+                  + {formatarMoeda(prod.getPrecoPromocao())}
                 </Text>
               </TouchableOpacity>
             ))}
 
             <TouchableOpacity
-              style={[styles.botaoModal, styles.botaoCancelar, { marginTop: 12, alignItems: 'center' }]}
+              style={[
+                styles.botaoModal,
+                styles.botaoCancelar,
+                { marginTop: 12, alignItems: 'center' },
+              ]}
+              disabled={processando}
               onPress={() => setModalPurrinhaVisivel(false)}
             >
               <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
@@ -364,12 +602,16 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       </Modal>
 
       <ModalDetalhesCliente
+        key={`${clienteSelecionado?.getId() ?? 'none'}-${modalDetalhesVisivel ? 'open' : 'closed'}`}
         visivel={modalDetalhesVisivel}
         cliente={clienteSelecionado}
         produtosCardapio={produtosFiltrados}
         aoFecharModal={() => setModalDetalhesVisivel(false)}
         aoBuscarProduto={handleBuscarProduto}
         aoAdicionarProduto={handleAdicionarProduto}
+        aoAjustarQuantidadeItem={handleAjustarQuantidadeItem}
+        aoPagarSomentePurrinha={handlePagarSomentePurrinha}
+        aoEstornarRodadaPurrinha={handleEstornarRodadaPurrinha}
         aoFinalizarConta={handleMarcarComoPago}
       />
     </View>
@@ -536,6 +778,10 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 8,
   },
+  infoOpcaoCombo: {
+    flex: 1,
+    marginRight: 8,
+  },
   nomeOpcaoCombo: {
     fontSize: 16,
     fontWeight: 'bold',
@@ -580,6 +826,9 @@ const styles = StyleSheet.create({
   },
   botaoSalvar: {
     backgroundColor: '#2E7D32',
+  },
+  botaoDesabilitado: {
+    opacity: 0.5,
   },
   textoBotaoSalvar: {
     color: '#FFFFFF',

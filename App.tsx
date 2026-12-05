@@ -1,12 +1,11 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  SafeAreaView,
   StyleSheet,
-  StatusBar,
   Text,
   ActivityIndicator,
-  Platform,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { inicializarBancoDeDados } from './src/data/database/database';
 import { ClienteRepository } from './src/data/repositories/ClienteRepository';
@@ -16,6 +15,7 @@ import { GerenciarAtendimentosUseCase } from './src/domain/usecases/GerenciarAte
 import { AdicionarProdutoClienteUseCase } from './src/domain/usecases/AdicionarProdutoClienteUseCase';
 import { FinalizarContaUseCase } from './src/domain/usecases/FinalizarContaUseCase';
 import { ControlarCardapioEstoqueUseCase } from './src/domain/usecases/ControlarCardapioEstoqueUseCase';
+import { GerenciarPurrinhaUseCase } from './src/domain/usecases/GerenciarPurrinhaUseCase';
 
 import { TelaPrincipal } from './src/presentation/screens/TelaPrincipal';
 import { TelaCardapio } from './src/presentation/screens/TelaCardapio';
@@ -35,6 +35,7 @@ export default function App() {
       adicionarProdutoUC: new AdicionarProdutoClienteUseCase(clienteRepo, produtoRepo),
       finalizarContaUC: new FinalizarContaUseCase(clienteRepo),
       controlarCardapioUC: new ControlarCardapioEstoqueUseCase(produtoRepo),
+      gerenciarPurrinhaUC: new GerenciarPurrinhaUseCase(clienteRepo),
     };
   }, []);
 
@@ -43,60 +44,69 @@ export default function App() {
       try {
         await inicializarBancoDeDados();
         setBancoPronto(true);
-      } catch (erro: any) {
-        setErroInicializacao(erro.message || 'Falha ao iniciar o banco de dados SQLite.');
+      } catch (erro: unknown) {
+        const msg =
+          erro instanceof Error ? erro.message : 'Falha ao iniciar o banco de dados SQLite.';
+        setErroInicializacao(msg);
       }
     };
 
-    prepararSistema();
+    void prepararSistema();
   }, []);
 
   if (erroInicializacao) {
     return (
-      <SafeAreaView style={styles.containerCentralizado}>
-        <Text style={styles.textoErro}>Erro Crítico: {erroInicializacao}</Text>
-      </SafeAreaView>
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.containerCentralizado}>
+          <Text style={styles.textoErro}>Erro Crítico: {erroInicializacao}</Text>
+        </SafeAreaView>
+      </SafeAreaProvider>
     );
   }
 
   if (!bancoPronto) {
     return (
-      <SafeAreaView style={styles.containerCentralizado}>
-        <ActivityIndicator size="large" color="#2E7D32" />
-        <Text style={styles.textoCarregando}>Iniciando banco de dados local...</Text>
-      </SafeAreaView>
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.containerCentralizado}>
+          <ActivityIndicator size="large" color="#2E7D32" />
+          <Text style={styles.textoCarregando}>Iniciando banco de dados local...</Text>
+        </SafeAreaView>
+      </SafeAreaProvider>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+        <StatusBar style="dark" />
 
-      {telaAtual === 'PRINCIPAL' && (
-        <TelaPrincipal
-          gerenciarAtendimentosUC={dependencias.gerenciarAtendimentosUC}
-          adicionarProdutoUC={dependencias.adicionarProdutoUC}
-          finalizarContaUC={dependencias.finalizarContaUC}
-          controlarCardapioUC={dependencias.controlarCardapioUC}
-          aoIrParaCardapio={() => setTelaAtual('CARDAPIO')}
-          aoIrParaPurrinha={() => setTelaAtual('PURRINHA')}
-        />
-      )}
+        {telaAtual === 'PRINCIPAL' && (
+          <TelaPrincipal
+            gerenciarAtendimentosUC={dependencias.gerenciarAtendimentosUC}
+            adicionarProdutoUC={dependencias.adicionarProdutoUC}
+            finalizarContaUC={dependencias.finalizarContaUC}
+            controlarCardapioUC={dependencias.controlarCardapioUC}
+            gerenciarPurrinhaUC={dependencias.gerenciarPurrinhaUC}
+            aoIrParaCardapio={() => setTelaAtual('CARDAPIO')}
+            aoIrParaPurrinha={() => setTelaAtual('PURRINHA')}
+          />
+        )}
 
-      {telaAtual === 'CARDAPIO' && (
-        <TelaCardapio
-          controlarCardapioUC={dependencias.controlarCardapioUC}
-          aoVoltar={() => setTelaAtual('PRINCIPAL')}
-        />
-      )}
+        {telaAtual === 'CARDAPIO' && (
+          <TelaCardapio
+            controlarCardapioUC={dependencias.controlarCardapioUC}
+            aoVoltar={() => setTelaAtual('PRINCIPAL')}
+          />
+        )}
 
-      {telaAtual === 'PURRINHA' && (
-        <TelaPurrinha
-          gerenciarAtendimentosUC={dependencias.gerenciarAtendimentosUC}
-          aoVoltar={() => setTelaAtual('PRINCIPAL')}
-        />
-      )}
-    </SafeAreaView>
+        {telaAtual === 'PURRINHA' && (
+          <TelaPurrinha
+            gerenciarPurrinhaUC={dependencias.gerenciarPurrinhaUC}
+            aoVoltar={() => setTelaAtual('PRINCIPAL')}
+          />
+        )}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
@@ -104,7 +114,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
   },
   containerCentralizado: {
     flex: 1,

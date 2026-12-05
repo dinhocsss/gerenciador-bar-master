@@ -1,4 +1,5 @@
 import { Produto } from './Produto';
+import { arredondarMoeda } from '../utils/moeda';
 
 export class ItemPedido {
   private id: number;
@@ -6,8 +7,8 @@ export class ItemPedido {
   private produto: Produto;
 
   constructor(id: number, quantidade: number, produto: Produto) {
-    if (quantidade <= 0) {
-      throw new Error('A quantidade do item deve ser maior que zero.');
+    if (!Number.isInteger(quantidade) || quantidade <= 0) {
+      throw new Error('A quantidade do item deve ser um número inteiro maior que zero.');
     }
     this.id = id;
     this.quantidade = quantidade;
@@ -27,7 +28,7 @@ export class ItemPedido {
   }
 
   public adicionarQuantidade(quantidadeAdicional: number): void {
-    if (quantidadeAdicional > 0) {
+    if (Number.isInteger(quantidadeAdicional) && quantidadeAdicional > 0) {
       this.quantidade += quantidadeAdicional;
     }
   }
@@ -43,9 +44,9 @@ export class ItemPedido {
       const qtdCombos = Math.floor(this.quantidade / tamanhoCombo);
       const qtdAvulsas = this.quantidade % tamanhoCombo;
 
-      return qtdCombos * precoCombo + qtdAvulsas * this.produto.getPreco();
+      return arredondarMoeda(qtdCombos * precoCombo + qtdAvulsas * this.produto.getPreco());
     }
 
-    return this.quantidade * this.produto.getPreco();
+    return arredondarMoeda(this.quantidade * this.produto.getPreco());
   }
 }

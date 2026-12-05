@@ -1,4 +1,4 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+This is an Expo/React Native mobile application (`gerenciador-bar` — controle de comandas, cardápio/estoque, promoções por lote e placar da Purrinha). Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
 
@@ -10,32 +10,46 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 
 ## Commands
 
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+No Windows PowerShell (onde `npm.ps1` / `npx.ps1` podem estar bloqueados pela `ExecutionPolicy`), use `npm.cmd` e `npx.cmd`. (Se o projeto usar bun com `bun.lock`, use `bunx`.)
 
 ```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
+npx.cmd expo install <package>        # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
+npx.cmd expo start                    # start the dev server
+npm.cmd run typecheck                 # typecheck (tsc --noEmit)
+npm.cmd run lint                      # lint (expo lint)
+npm.cmd test -- --watchAll=false      # unit tests (jest-expo)
+npx.cmd expo-doctor                   # diagnose dependency and config issues
+npx.cmd expo install --fix            # fix incompatible package versions
 ```
 
-Run lint and typecheck before declaring any task done.
+Run `typecheck`, `lint`, and `test` before declaring any task done.
 
 ## Navigation & Routing
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
+- A navegação atual é feita por estado local (`telaAtual: 'PRINCIPAL' | 'CARDAPIO' | 'PURRINHA'`) em `App.tsx`, com injeção manual dos casos de uso via `useMemo`.
+- **Não migre para Expo Router** nem crie pasta `src/app/`, a menos que o usuário solicite explicitamente essa migração.
+- Ao sair de `TelaPrincipal` para outra tela, garanta que qualquer fechamento de conta pendente na janela de 5s de "Desfazer" seja arquivado antes da troca.
+
+## Architecture & Domain Rules
+
+O código segue 3 camadas sob `src/`:
+- `src/data/`: banco SQLite local (`gerenciador_bar.db` via `expo-sqlite` com conexão singleton, `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, fila serializada de transações em `database.ts` e migração via `PRAGMA user_version`) e repositórios (`ClienteRepository`, `ProdutoRepository`).
+- `src/domain/`: entidades (`Cliente`, `Pedido`, `ItemPedido`, `Produto`, `RodadaPurrinha`), casos de uso (`GerenciarAtendimentosUseCase`, `AdicionarProdutoClienteUseCase`, `FinalizarContaUseCase`, `ControlarCardapioEstoqueUseCase`, `GerenciarPurrinhaUseCase`), utilitários (`moeda.ts`, `placarPurrinha.ts`) e testes unitários (`src/domain/__tests__/`).
+- `src/presentation/`: telas (`TelaPrincipal`, `TelaCardapio`, `TelaPurrinha`) e componentes (`CardCliente`, `ModalDetalhesCliente`), usando `react-native-safe-area-context` e `expo-status-bar`.
+
+Regras de negócio críticas da Purrinha e promoções:
+- As derrotas de Purrinha ficam na tabela dedicada `rodadas_purrinha` (separada de `itens_pedido`), abatendo estoque atomicamente junto ao registro.
+- **Pagamento parcial:** é possível quitar somente a Purrinha (`pago = 1`) mantendo a comanda do bar aberta e permitindo que o cliente continue jogando e acumulando novas rodadas pendentes sem cobrança dupla.
+- **Permanência no placar:** ao arquivar uma comanda fechada, as rodadas de Purrinha são quitadas e desvinculadas (`pedido_id = NULL`) para permanecerem no placar até o dono remover o jogador ou limpar os quitados.
+- **Recálculo de promoções:** itens de consumo e rodadas de Purrinha **em aberto** recalculam automaticamente pelo preço/promoção atual do produto no cardápio; rodadas **já pagas** preservam o valor quitado (`valor_registrado`).
 
 ## Building with EAS
 
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
+Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `npx.cmd eas-cli@latest <command>` (or `bunx eas-cli <command>` in Bun projects); substitute that for bare `eas` in docs examples.
 Docs: https://docs.expo.dev/eas/index.md
 
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
+- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx.cmd expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md

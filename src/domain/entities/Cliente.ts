@@ -30,11 +30,23 @@ export class Cliente {
     return this.pedido.calcularTotal();
   }
 
+  public getTotalItens(): number {
+    return this.pedido.calcularTotalItens();
+  }
+
   public getDerrotasPurrinha(): number {
     return this.pedido.getDerrotasPurrinha();
   }
 
+  public getDerrotasPurrinhaPendentes(): number {
+    return this.pedido.getDerrotasPurrinhaPendentes();
+  }
+
   public getTotalPurrinha(): number {
     return this.pedido.getTotalPurrinha();
+  }
+
+  public getTotalPurrinhaPendente(): number {
+    return this.pedido.calcularTotalPurrinhaPendente();
   }
 }

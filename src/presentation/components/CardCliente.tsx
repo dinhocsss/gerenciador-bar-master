@@ -1,9 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Cliente } from '../../domain/entities/Cliente';
+import { formatarMoeda } from '../../domain/utils/moeda';
 
 interface CardClienteProps {
   cliente: Cliente;
+  rotuloBotaoPurrinha?: string;
+  desabilitado?: boolean;
   aoClicarNoCard: (cliente: Cliente) => void;
   aoMarcarComoPago: (cliente: Cliente) => void;
   aoPerderPurrinha: (cliente: Cliente) => void;
@@ -11,17 +14,40 @@ interface CardClienteProps {
 
 export const CardCliente: React.FC<CardClienteProps> = ({
   cliente,
+  rotuloBotaoPurrinha = '🎲 Purrinha',
+  desabilitado = false,
   aoClicarNoCard,
   aoMarcarComoPago,
   aoPerderPurrinha,
 }) => {
+  const pedido = cliente.getPedido();
   const subtotal = cliente.getTotalConsumo();
-  const quantidadeItens = cliente.getPedido().getItens().length;
+  const totalUnidades = pedido.getTotalUnidadesItens();
+  const derrotasPendentes = pedido.getDerrotasPurrinhaPendentes();
+  const derrotasPagas = pedido.getDerrotasPurrinhaPagas();
+
+  const partesResumo: string[] = [];
+  if (totalUnidades > 0) {
+    partesResumo.push(`${totalUnidades} un.`);
+  }
+  if (derrotasPendentes > 0) {
+    partesResumo.push(
+      `${derrotasPendentes} ${derrotasPendentes === 1 ? 'purrinha' : 'purrinhas'}`
+    );
+  }
+
+  let textoResumo = 'Sem consumo';
+  if (partesResumo.length > 0) {
+    textoResumo = partesResumo.join(' • ');
+  } else if (derrotasPagas > 0) {
+    textoResumo = 'Purrinha quitada';
+  }
 
   return (
     <TouchableOpacity
       style={styles.card}
       activeOpacity={0.8}
+      disabled={desabilitado}
       onPress={() => aoClicarNoCard(cliente)}
     >
       <View style={styles.cabecalho}>
@@ -31,29 +57,28 @@ export const CardCliente: React.FC<CardClienteProps> = ({
 
         <TouchableOpacity
           style={styles.areaToqueBolinha}
+          disabled={desabilitado}
           onPress={() => aoMarcarComoPago(cliente)}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityLabel={`Marcar conta de ${cliente.getNome()} como paga`}
         >
           <View style={styles.bolinhaPagamento} />
         </TouchableOpacity>
       </View>
 
       <View style={styles.corpo}>
-        <Text style={styles.resumoItens}>
-          {quantidadeItens === 0
-            ? 'Sem consumo'
-            : `${quantidadeItens} ${quantidadeItens === 1 ? 'item' : 'itens'}`}
+        <Text style={styles.resumoItens} numberOfLines={1}>
+          {textoResumo}
         </Text>
 
-        <Text style={styles.valorSubtotal}>
-          R$ {subtotal.toFixed(2).replace('.', ',')}
-        </Text>
+        <Text style={styles.valorSubtotal}>{formatarMoeda(subtotal)}</Text>
 
         <TouchableOpacity
-          style={styles.botaoPurrinha}
+          style={[styles.botaoPurrinha, desabilitado && styles.botaoDesabilitado]}
+          disabled={desabilitado}
           onPress={() => aoPerderPurrinha(cliente)}
         >
-          <Text style={styles.textoBotaoPurrinha}>🎲 Purrinha (+3)</Text>
+          <Text style={styles.textoBotaoPurrinha}>{rotuloBotaoPurrinha}</Text>
         </TouchableOpacity>
       </View>
     </TouchableOpacity>
@@ -70,7 +95,7 @@ const styles = StyleSheet.create({
     borderColor: '#C8E6C9',
     overflow: 'hidden',
     elevation: 2,
-    minHeight: 125,
+    minHeight: 132,
     justifyContent: 'space-between',
   },
   cabecalho: {
@@ -126,6 +151,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 12,
+  },
+  botaoDesabilitado: {
+    opacity: 0.5,
   },
   textoBotaoPurrinha: {
     fontSize: 11,

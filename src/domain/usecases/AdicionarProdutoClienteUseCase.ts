@@ -13,36 +13,66 @@ export class AdicionarProdutoClienteUseCase {
     private produtoRepo: ProdutoRepository
   ) {}
 
+  private montarResultadoEstoque(
+    produtoNome: string,
+    estoqueAnterior: number,
+    estoqueAtual: number
+  ): ResultadoAdicaoItem {
+    const acabouDeZerar = estoqueAnterior > 0 && estoqueAtual === 0;
+    return {
+      emitirAlertaEstoqueZerado: acabouDeZerar,
+      mensagemAlerta: acabouDeZerar
+        ? `Atenção: O estoque de "${produtoNome}" chegou a 0!`
+        : undefined,
+    };
+  }
+
   public async executar(
     pedidoId: number,
     produtoId: number,
     quantidade: number
   ): Promise<ResultadoAdicaoItem> {
-    if (quantidade <= 0) {
-      throw new Error('A quantidade deve ser maior que zero.');
+    if (!Number.isInteger(quantidade) || quantidade <= 0) {
+      throw new Error('A quantidade deve ser um número inteiro maior que zero.');
     }
 
-    const produto = await this.produtoRepo.buscarPorId(produtoId);
-    if (!produto) {
-      throw new Error('Produto não encontrado no cardápio.');
+    const movimentacao = await this.clienteRepo.adicionarItemEAbaixarEstoque(
+      pedidoId,
+      produtoId,
+      quantidade
+    );
+
+    return this.montarResultadoEstoque(
+      movimentacao.produtoNome,
+      movimentacao.estoqueAnterior,
+      movimentacao.estoqueAtual
+    );
+  }
+
+  public async ajustarQuantidadeItem(
+    pedidoId: number,
+    itemId: number,
+    delta: number
+  ): Promise<ResultadoAdicaoItem> {
+    if (!Number.isInteger(delta) || delta === 0) {
+      return { emitirAlertaEstoqueZerado: false };
     }
 
-    const estoqueAnterior = produto.getQuantidadeEstoque();
+    const movimentacao = await this.clienteRepo.ajustarQuantidadeItem(
+      pedidoId,
+      itemId,
+      delta
+    );
 
-    produto.decrementarEstoque(quantidade);
-    const estoqueAtual = produto.getQuantidadeEstoque();
+    if (!movimentacao) {
+      return { emitirAlertaEstoqueZerado: false };
+    }
 
-    await this.clienteRepo.salvarItemNoPedido(pedidoId, produtoId, quantidade);
-    await this.produtoRepo.atualizar(produto);
-
-    const acabouDeZerar = estoqueAnterior > 0 && estoqueAtual === 0;
-
-    return {
-      emitirAlertaEstoqueZerado: acabouDeZerar,
-      mensagemAlerta: acabouDeZerar
-        ? `Atenção: O estoque de "${produto.getNome()}" chegou a 0!`
-        : undefined,
-    };
+    return this.montarResultadoEstoque(
+      movimentacao.produtoNome,
+      movimentacao.estoqueAnterior,
+      movimentacao.estoqueAtual
+    );
   }
 
   public async listarOpcoesPurrinha(): Promise<Produto[]> {
@@ -54,18 +84,19 @@ export class AdicionarProdutoClienteUseCase {
     pedidoId: number,
     produtoEscolhido: Produto
   ): Promise<ResultadoAdicaoItem> {
-    const qtdCombo =
-      produtoEscolhido.getQtdPromocao() > 0 ? produtoEscolhido.getQtdPromocao() : 3;
+    const movimentacao = await this.clienteRepo.registrarRodadaPurrinha(
+      pedidoId,
+      produtoEscolhido.getId()
+    );
 
-    const valorCombo =
-      produtoEscolhido.getPrecoPromocao() > 0
-        ? produtoEscolhido.getPrecoPromocao()
-        : qtdCombo * produtoEscolhido.getPreco();
+    return this.montarResultadoEstoque(
+      movimentacao.produtoNome,
+      movimentacao.estoqueAnterior,
+      movimentacao.estoqueAtual
+    );
+  }
 
-    // 1. Contabiliza +1 derrota e soma o valor exclusivo de Purrinha no pedido
-    await this.clienteRepo.incrementarPurrinhaNoPedido(pedidoId, valorCombo);
-
-    // 2. Adiciona os itens na comanda geral e abate do estoque
-    return await this.executar(pedidoId, produtoEscolhido.getId(), qtdCombo);
+  public async estornarRodadaPurrinha(rodadaId: number): Promise<void> {
+    await this.clienteRepo.estornarRodadaPurrinha(rodadaId);
   }
 }

@@ -48,7 +48,7 @@ export class ProdutoRepository {
   public async listarTodos(): Promise<Produto[]> {
     const db = await getDatabaseConnection();
     const linhas = await db.getAllAsync<ProdutoRow>(
-      'SELECT * FROM produtos ORDER BY nome ASC'
+      'SELECT * FROM produtos ORDER BY nome COLLATE NOCASE ASC'
     );
 
     return linhas.map((linha) => this.mapRowToEntity(linha));
@@ -57,7 +57,7 @@ export class ProdutoRepository {
   public async buscarPorNome(termo: string): Promise<Produto[]> {
     const db = await getDatabaseConnection();
     const linhas = await db.getAllAsync<ProdutoRow>(
-      'SELECT * FROM produtos WHERE nome LIKE ? ORDER BY nome ASC',
+      'SELECT * FROM produtos WHERE nome LIKE ? ORDER BY nome COLLATE NOCASE ASC',
       [`%${termo}%`]
     );
 

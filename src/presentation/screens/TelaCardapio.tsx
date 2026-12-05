@@ -8,9 +8,18 @@ import {
   Modal,
   TextInput,
   Alert,
+  KeyboardAvoidingView,
+  ScrollView,
+  Platform,
 } from 'react-native';
 import { Produto } from '../../domain/entities/Produto';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
+import {
+  formatarMoeda,
+  formatarValor,
+  parsearDecimalSeguro,
+  parsearInteiroSeguro,
+} from '../../domain/utils/moeda';
 
 interface TelaCardapioProps {
   controlarCardapioUC: ControlarCardapioEstoqueUseCase;
@@ -24,6 +33,7 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [modalVisivel, setModalVisivel] = useState(false);
   const [produtoEditando, setProdutoEditando] = useState<Produto | null>(null);
+  const [salvando, setSalvando] = useState(false);
 
   const [nome, setNome] = useState('');
   const [precoTexto, setPrecoTexto] = useState('');
@@ -35,14 +45,32 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
     try {
       const lista = await controlarCardapioUC.listarCardapio();
       setProdutos(lista);
-    } catch (erro: any) {
-      Alert.alert('Erro', erro.message || 'Não foi possível carregar o cardápio.');
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Não foi possível carregar o cardápio.';
+      Alert.alert('Erro', msg);
     }
   }, [controlarCardapioUC]);
 
   useEffect(() => {
-    carregarCardapio();
-  }, [carregarCardapio]);
+    let ativo = true;
+    const carregar = async () => {
+      try {
+        const lista = await controlarCardapioUC.listarCardapio();
+        if (ativo) {
+          setProdutos(lista);
+        }
+      } catch (erro: unknown) {
+        const msg = erro instanceof Error ? erro.message : 'Não foi possível carregar o cardápio.';
+        if (ativo) {
+          Alert.alert('Erro', msg);
+        }
+      }
+    };
+    void carregar();
+    return () => {
+      ativo = false;
+    };
+  }, [controlarCardapioUC]);
 
   const abrirModalNovoProduto = () => {
     setProdutoEditando(null);
@@ -57,64 +85,83 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
   const abrirModalEditarProduto = (produto: Produto) => {
     setProdutoEditando(produto);
     setNome(produto.getNome());
-    setPrecoTexto(produto.getPreco().toFixed(2).replace('.', ','));
+    setPrecoTexto(formatarValor(produto.getPreco()));
     setEstoqueTexto(String(produto.getQuantidadeEstoque()));
     setQtdPromoTexto(
       produto.getQtdPromocao() > 0 ? String(produto.getQtdPromocao()) : ''
     );
     setPrecoPromoTexto(
-      produto.getPrecoPromocao() > 0
-        ? produto.getPrecoPromocao().toFixed(2).replace('.', ',')
-        : ''
+      produto.getPrecoPromocao() > 0 ? formatarValor(produto.getPrecoPromocao()) : ''
     );
     setModalVisivel(true);
   };
 
   const handleSalvarProduto = async () => {
+    if (salvando) return;
+
+    const precoNumerico = parsearDecimalSeguro(precoTexto);
+    const estoqueNumerico = parsearInteiroSeguro(estoqueTexto);
+
+    if (Number.isNaN(precoNumerico)) {
+      Alert.alert('Atenção', 'Informe um preço unitário válido (ex: 5,00).');
+      return;
+    }
+
+    if (Number.isNaN(estoqueNumerico)) {
+      Alert.alert('Atenção', 'Informe uma quantidade de estoque válida (número inteiro >= 0).');
+      return;
+    }
+
+    const qtdPromoTrim = qtdPromoTexto.trim();
+    const precoPromoTrim = precoPromoTexto.trim();
+
+    let qtdPromoNumerica = 0;
+    let precoPromoNumerico = 0;
+
+    if (qtdPromoTrim !== '') {
+      qtdPromoNumerica = parsearInteiroSeguro(qtdPromoTrim);
+      if (Number.isNaN(qtdPromoNumerica)) {
+        Alert.alert('Atenção', 'Informe uma quantidade válida para a promoção (ex: 3).');
+        return;
+      }
+    }
+
+    if (precoPromoTrim !== '') {
+      precoPromoNumerico = parsearDecimalSeguro(precoPromoTrim);
+      if (Number.isNaN(precoPromoNumerico)) {
+        Alert.alert('Atenção', 'Informe um preço promocional válido (ex: 12,00).');
+        return;
+      }
+    }
+
+    setSalvando(true);
     try {
-      const precoNumerico = parseFloat(precoTexto.replace(',', '.'));
-      const estoqueNumerico = parseInt(estoqueTexto, 10);
-
-      const qtdPromoNumerica =
-        qtdPromoTexto.trim() !== '' ? parseInt(qtdPromoTexto, 10) : 0;
-      const precoPromoNumerico =
-        precoPromoTexto.trim() !== ''
-          ? parseFloat(precoPromoTexto.replace(',', '.'))
-          : 0;
-
-      if (isNaN(precoNumerico)) {
-        Alert.alert('Atenção', 'Informe um preço válido (ex: 5,00).');
-        return;
-      }
-
-      if (isNaN(estoqueNumerico)) {
-        Alert.alert('Atenção', 'Informe uma quantidade de estoque válida.');
-        return;
-      }
-
       if (produtoEditando) {
         await controlarCardapioUC.atualizarProduto(
           produtoEditando.getId(),
           nome,
           precoNumerico,
           estoqueNumerico,
-          isNaN(qtdPromoNumerica) ? 0 : qtdPromoNumerica,
-          isNaN(precoPromoNumerico) ? 0 : precoPromoNumerico
+          qtdPromoNumerica,
+          precoPromoNumerico
         );
       } else {
         await controlarCardapioUC.cadastrarProduto(
           nome,
           precoNumerico,
           estoqueNumerico,
-          isNaN(qtdPromoNumerica) ? 0 : qtdPromoNumerica,
-          isNaN(precoPromoNumerico) ? 0 : precoPromoNumerico
+          qtdPromoNumerica,
+          precoPromoNumerico
         );
       }
 
       setModalVisivel(false);
       await carregarCardapio();
-    } catch (erro: any) {
-      Alert.alert('Erro ao salvar', erro.message);
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Falha ao salvar o produto.';
+      Alert.alert('Erro ao salvar', msg);
+    } finally {
+      setSalvando(false);
     }
   };
 
@@ -131,10 +178,10 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
             try {
               await controlarCardapioUC.removerProduto(produto.getId());
               await carregarCardapio();
-            } catch (erro: any) {
+            } catch {
               Alert.alert(
                 'Não foi possível remover',
-                'Este produto está vinculado a um atendimento ativo no momento.'
+                'Este produto está vinculado a uma comanda ativa no momento.'
               );
             }
           },
@@ -158,7 +205,7 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
           <Text style={styles.iconeVazio}>📋</Text>
           <Text style={styles.tituloVazio}>Cardápio vazio</Text>
           <Text style={styles.subtituloVazio}>
-            Toque no botão "+" abaixo para cadastrar bebidas e porções no banco de dados.
+            Toque no botão &quot;+&quot; abaixo para cadastrar bebidas e porções no banco de dados.
           </Text>
         </View>
       ) : (
@@ -173,12 +220,9 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
                 <View style={styles.infoProduto}>
                   <Text style={styles.nomeProduto}>{item.getNome()}</Text>
                   <Text style={styles.precoProduto}>
-                    R$ {item.getPreco().toFixed(2).replace('.', ',')}
+                    {formatarMoeda(item.getPreco())}
                     {item.temPromocaoAtiva()
-                      ? `  •  Promo: ${item.getQtdPromocao()} por R$ ${item
-                          .getPrecoPromocao()
-                          .toFixed(2)
-                          .replace('.', ',')}`
+                      ? `  •  Promo: ${item.getQtdPromocao()} por ${formatarMoeda(item.getPrecoPromocao())}`
                       : ''}
                   </Text>
                   <View style={styles.linhaEstoque}>
@@ -231,88 +275,106 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
         visible={modalVisivel}
         transparent={true}
         animationType="fade"
-        onRequestClose={() => setModalVisivel(false)}
+        onRequestClose={() => {
+          if (!salvando) setModalVisivel(false);
+        }}
       >
-        <View style={styles.fundoModal}>
-          <View style={styles.caixaModal}>
-            <Text style={styles.tituloModal}>
-              {produtoEditando ? 'Editar Produto / Estoque' : 'Novo Produto'}
-            </Text>
+        <KeyboardAvoidingView
+          style={styles.fundoModal}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            contentContainerStyle={styles.scrollModal}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.caixaModal}>
+              <Text style={styles.tituloModal}>
+                {produtoEditando ? 'Editar Produto / Estoque' : 'Novo Produto'}
+              </Text>
 
-            <Text style={styles.labelInput}>Nome do Produto</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Ex: Cracudinha 300ml"
-              value={nome}
-              onChangeText={setNome}
-            />
+              <Text style={styles.labelInput}>Nome do Produto</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ex: Cracudinha 300ml"
+                value={nome}
+                onChangeText={setNome}
+              />
 
-            <View style={styles.linhaInputsDuplos}>
-              <View style={styles.colunaInput}>
-                <Text style={styles.labelInput}>Preço Unitário (R$)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: 5,00"
-                  keyboardType="decimal-pad"
-                  value={precoTexto}
-                  onChangeText={setPrecoTexto}
-                />
+              <View style={styles.linhaInputsDuplos}>
+                <View style={styles.colunaInput}>
+                  <Text style={styles.labelInput}>Preço Unitário (R$)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ex: 5,00"
+                    keyboardType="decimal-pad"
+                    value={precoTexto}
+                    onChangeText={setPrecoTexto}
+                  />
+                </View>
+
+                <View style={styles.colunaInput}>
+                  <Text style={styles.labelInput}>Qtd. em Estoque</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ex: 48"
+                    keyboardType="number-pad"
+                    value={estoqueTexto}
+                    onChangeText={setEstoqueTexto}
+                  />
+                </View>
               </View>
 
-              <View style={styles.colunaInput}>
-                <Text style={styles.labelInput}>Qtd. em Estoque</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: 48"
-                  keyboardType="number-pad"
-                  value={estoqueTexto}
-                  onChangeText={setEstoqueTexto}
-                />
+              <Text style={styles.labelInput}>
+                Promoção por Lote (Opcional — ex: 3 por R$ 12,00)
+              </Text>
+              <View style={styles.linhaInputsDuplos}>
+                <View style={styles.colunaInput}>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Leve X (ex: 3)"
+                    keyboardType="number-pad"
+                    value={qtdPromoTexto}
+                    onChangeText={setQtdPromoTexto}
+                  />
+                </View>
+
+                <View style={styles.colunaInput}>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Pague R$ (ex: 12,00)"
+                    keyboardType="decimal-pad"
+                    value={precoPromoTexto}
+                    onChangeText={setPrecoPromoTexto}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.botoesModal}>
+                <TouchableOpacity
+                  style={[styles.botaoModal, styles.botaoCancelar]}
+                  disabled={salvando}
+                  onPress={() => setModalVisivel(false)}
+                >
+                  <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.botaoModal,
+                    styles.botaoSalvar,
+                    salvando && styles.botaoDesabilitado,
+                  ]}
+                  disabled={salvando}
+                  onPress={handleSalvarProduto}
+                >
+                  <Text style={styles.textoBotaoSalvar}>
+                    {salvando ? 'SALVANDO...' : 'SALVAR'}
+                  </Text>
+                </TouchableOpacity>
               </View>
             </View>
-
-            <Text style={styles.labelInput}>
-              Promoção por Lote (Opcional - ex: 3 por R$ 12,00)
-            </Text>
-            <View style={styles.linhaInputsDuplos}>
-              <View style={styles.colunaInput}>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Leve X (ex: 3)"
-                  keyboardType="number-pad"
-                  value={qtdPromoTexto}
-                  onChangeText={setQtdPromoTexto}
-                />
-              </View>
-
-              <View style={styles.colunaInput}>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Pague R$ (ex: 12,00)"
-                  keyboardType="decimal-pad"
-                  value={precoPromoTexto}
-                  onChangeText={setPrecoPromoTexto}
-                />
-              </View>
-            </View>
-
-            <View style={styles.botoesModal}>
-              <TouchableOpacity
-                style={[styles.botaoModal, styles.botaoCancelar]}
-                onPress={() => setModalVisivel(false)}
-              >
-                <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.botaoModal, styles.botaoSalvar]}
-                onPress={handleSalvarProduto}
-              >
-                <Text style={styles.textoBotaoSalvar}>SALVAR</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -484,6 +546,9 @@ const styles = StyleSheet.create({
   fundoModal: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  scrollModal: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -544,6 +609,9 @@ const styles = StyleSheet.create({
   },
   botaoSalvar: {
     backgroundColor: '#1976D2',
+  },
+  botaoDesabilitado: {
+    opacity: 0.5,
   },
   textoBotaoSalvar: {
     color: '#FFFFFF',

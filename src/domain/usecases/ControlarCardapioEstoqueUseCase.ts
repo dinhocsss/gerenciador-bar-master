@@ -22,25 +22,20 @@ export class ControlarCardapioEstoqueUseCase {
     qtdPromocao: number = 0,
     precoPromocao: number = 0
   ): Promise<Produto> {
-    if (!nome || nome.trim().length === 0) {
-      throw new Error('O nome do produto é obrigatório.');
-    }
-    if (preco < 0) {
-      throw new Error('O preço do produto não pode ser negativo.');
-    }
-    if (quantidadeEstoque < 0) {
-      throw new Error('A quantidade em estoque não pode ser negativa.');
-    }
-    if (qtdPromocao < 0 || precoPromocao < 0) {
-      throw new Error('Os valores da promoção não podem ser negativos.');
-    }
-
-    return await this.produtoRepo.salvar(
-      nome.trim(),
+    const validado = Produto.validarDados({
+      nome,
       preco,
       quantidadeEstoque,
       qtdPromocao,
-      precoPromocao
+      precoPromocao,
+    });
+
+    return await this.produtoRepo.salvar(
+      validado.nome,
+      validado.preco,
+      validado.quantidadeEstoque,
+      validado.qtdPromocao,
+      validado.precoPromocao
     );
   }
 
@@ -52,13 +47,21 @@ export class ControlarCardapioEstoqueUseCase {
     qtdPromocao: number = 0,
     precoPromocao: number = 0
   ): Promise<void> {
+    const validado = Produto.validarDados({
+      nome,
+      preco,
+      quantidadeEstoque: novaQuantidadeEstoque,
+      qtdPromocao,
+      precoPromocao,
+    });
+
     const produto = new Produto(
       id,
-      nome.trim(),
-      preco,
-      novaQuantidadeEstoque,
-      qtdPromocao,
-      precoPromocao
+      validado.nome,
+      validado.preco,
+      validado.quantidadeEstoque,
+      validado.qtdPromocao,
+      validado.precoPromocao
     );
     await this.produtoRepo.atualizar(produto);
   }
