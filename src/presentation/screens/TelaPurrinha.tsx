@@ -56,41 +56,13 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
     };
   }, [gerenciarPurrinhaUC]);
 
-  const handlePagarSomentePurrinha = (item: ResumoPlacarPurrinha) => {
-    if (processando || !item.pedidoIdAtivo || item.valorPendentePurrinha <= 0) return;
-
-    Alert.alert(
-      'Pagar Somente a Purrinha',
-      `Confirmar recebimento de ${formatarMoeda(item.valorPendentePurrinha)} de "${item.clienteNome}"?\n\nA comanda do bar continuará aberta e ele poderá continuar jogando normalmente.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: `Confirmar (${formatarMoeda(item.valorPendentePurrinha)})`,
-          onPress: async () => {
-            setProcessando(true);
-            try {
-              await gerenciarPurrinhaUC.pagarSomentePurrinha(item.pedidoIdAtivo!);
-              await carregarPlacar();
-            } catch (erro: unknown) {
-              const msg =
-                erro instanceof Error ? erro.message : 'Falha ao quitar a Purrinha.';
-              Alert.alert('Erro', msg);
-            } finally {
-              setProcessando(false);
-            }
-          },
-        },
-      ]
-    );
-  };
-
   const handleRemoverDoPlacar = (item: ResumoPlacarPurrinha) => {
     if (processando) return;
 
-    if (item.valorPendentePurrinha > 0) {
+    if (!item.podeRemoverDoPlacar) {
       Alert.alert(
-        'Purrinha em Aberto',
-        `"${item.clienteNome}" ainda tem ${formatarMoeda(item.valorPendentePurrinha)} de Purrinha em aberto na comanda. Quite a Purrinha primeiro ou estorne o lançamento na comanda do cliente.`
+        'Comanda Aberta',
+        `"${item.clienteNome}" ainda está com a comanda aberta no bar. Feche a conta dele primeiro ou estorne a rodada dentro da comanda.`
       );
       return;
     }
@@ -121,21 +93,21 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
     );
   };
 
-  const handleLimparQuitados = () => {
+  const handleLimparContasFechadas = () => {
     if (processando) return;
 
     Alert.alert(
       'Limpar Placar',
-      'Remover do placar todos os registros de Purrinha já pagos? (Pendências em aberto em comandas ativas serão mantidas.)',
+      'Remover do placar todos os jogadores que já fecharam a conta? (Jogadores com comanda aberta continuarão no placar.)',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Limpar Quitados',
+          text: 'Limpar Fechadas',
           style: 'destructive',
           onPress: async () => {
             setProcessando(true);
             try {
-              await gerenciarPurrinhaUC.limparPlacarQuitados();
+              await gerenciarPurrinhaUC.limparPlacarContasFechadas();
               await carregarPlacar();
             } catch (erro: unknown) {
               const msg =
@@ -151,9 +123,8 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
   };
 
   const totalCombosMesa = placar.reduce((acc, c) => acc + c.totalDerrotas, 0);
-  const valorPendenteMesa = placar.reduce((acc, c) => acc + c.valorPendentePurrinha, 0);
   const valorTotalMesa = placar.reduce((acc, c) => acc + c.valorTotalPurrinha, 0);
-  const temAlgumQuitado = placar.some((c) => c.derrotasPagas > 0);
+  const temAlgumaContaFechada = placar.some((c) => c.podeRemoverDoPlacar);
 
   return (
     <View style={styles.container}>
@@ -162,11 +133,11 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
           <Text style={styles.textoBotaoVoltar}>← VOLTAR</Text>
         </TouchableOpacity>
         <Text style={styles.tituloTela}>🎲 PLACAR DA PURRINHA</Text>
-        {temAlgumQuitado ? (
+        {temAlgumaContaFechada ? (
           <TouchableOpacity
             style={styles.botaoLimpar}
             disabled={processando}
-            onPress={handleLimparQuitados}
+            onPress={handleLimparContasFechadas}
           >
             <Text style={styles.textoBotaoLimpar}>LIMPAR</Text>
           </TouchableOpacity>
@@ -178,24 +149,14 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
       {placar.length > 0 && (
         <View style={styles.painelResumo}>
           <View style={styles.itemResumo}>
-            <Text style={styles.labelResumo}>Derrotas</Text>
-            <Text style={styles.valorResumo}>{totalCombosMesa}</Text>
-          </View>
-          <View style={styles.divisorVertical} />
-          <View style={styles.itemResumo}>
-            <Text style={styles.labelResumo}>Em Aberto</Text>
-            <Text
-              style={[
-                styles.valorResumo,
-                valorPendenteMesa > 0 ? styles.textoPendente : styles.valorResumoVerde,
-              ]}
-            >
-              {formatarMoeda(valorPendenteMesa)}
+            <Text style={styles.labelResumo}>Total de Derrotas</Text>
+            <Text style={styles.valorResumo}>
+              {totalCombosMesa} {totalCombosMesa === 1 ? 'combo' : 'combos'}
             </Text>
           </View>
           <View style={styles.divisorVertical} />
           <View style={styles.itemResumo}>
-            <Text style={styles.labelResumo}>Total Roda</Text>
+            <Text style={styles.labelResumo}>Total em Combos</Text>
             <Text style={styles.valorResumoVerde}>{formatarMoeda(valorTotalMesa)}</Text>
           </View>
         </View>
@@ -206,7 +167,7 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
           <Text style={styles.iconeVazio}>🎲</Text>
           <Text style={styles.tituloVazio}>Ninguém perdeu na Purrinha ainda</Text>
           <Text style={styles.subtituloVazio}>
-            Quando você tocar no botão &quot;🎲 Purrinha&quot; no card de algum cliente, o histórico de derrotas e pagamentos aparecerá aqui.
+            Quando você tocar no botão &quot;🎲 Purrinha&quot; no card de algum cliente, o placar de derrotas aparecerá aqui e o valor será somado à conta do cliente.
           </Text>
         </View>
       ) : (
@@ -215,12 +176,7 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
           keyExtractor={(item) => item.chaveCliente}
           contentContainerStyle={styles.lista}
           renderItem={({ item, index }) => {
-            const pendente = item.valorPendentePurrinha > 0;
-            const statusTexto = !item.contaAtiva
-              ? 'CONTA FECHADA'
-              : pendente
-                ? 'EM ABERTO'
-                : 'PURRINHA PAGA';
+            const statusTexto = item.contaAtiva ? 'CONTA ABERTA' : 'CONTA FECHADA';
 
             return (
               <View style={styles.cardPerdedor}>
@@ -237,21 +193,15 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
                       <View
                         style={[
                           styles.badgeStatus,
-                          !item.contaAtiva
-                            ? styles.badgeFechada
-                            : pendente
-                              ? styles.badgePendente
-                              : styles.badgePaga,
+                          item.contaAtiva ? styles.badgeAberta : styles.badgeFechada,
                         ]}
                       >
                         <Text
                           style={[
                             styles.textoBadgeStatus,
-                            !item.contaAtiva
-                              ? styles.textoBadgeFechada
-                              : pendente
-                                ? styles.textoBadgePendente
-                                : styles.textoBadgePaga,
+                            item.contaAtiva
+                              ? styles.textoBadgeAberta
+                              : styles.textoBadgeFechada,
                           ]}
                         >
                           {statusTexto}
@@ -260,52 +210,29 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
                     </View>
 
                     <Text style={styles.subtextoDetalhe}>
-                      Perdeu {item.totalDerrotas} ({item.derrotasPagas}{' '}
-                      {item.derrotasPagas === 1 ? 'paga' : 'pagas'} • {item.derrotasPendentes}{' '}
-                      {item.derrotasPendentes === 1 ? 'pendente' : 'pendentes'})
+                      Perdeu {item.totalDerrotas}{' '}
+                      {item.totalDerrotas === 1 ? 'combo' : 'combos'} • Purrinha:{' '}
+                      {formatarMoeda(item.valorTotalPurrinha)}
                     </Text>
 
                     {item.contaAtiva && item.totalContaBar !== null && (
                       <Text style={styles.subtextoContaBar}>
-                        Conta atual no bar: {formatarMoeda(item.totalContaBar)}
+                        Saldo atual na conta: {formatarMoeda(item.totalContaBar)}
                       </Text>
                     )}
                   </View>
 
                   <TouchableOpacity
-                    style={styles.botaoRemoverCard}
+                    style={[
+                      styles.botaoRemoverCard,
+                      !item.podeRemoverDoPlacar && styles.botaoRemoverCardDesabilitado,
+                    ]}
                     disabled={processando}
                     onPress={() => handleRemoverDoPlacar(item)}
                     accessibilityLabel={`Remover ${item.clienteNome} do placar`}
                   >
                     <Text style={styles.textoBotaoRemoverCard}>✕</Text>
                   </TouchableOpacity>
-                </View>
-
-                <View style={styles.rodapeCard}>
-                  <View style={styles.valoresCard}>
-                    <Text style={styles.textoTotalRodadas}>
-                      Total combos: <Text style={styles.negrito}>{formatarMoeda(item.valorTotalPurrinha)}</Text>
-                    </Text>
-                    {pendente && (
-                      <Text style={styles.textoValorPendente}>
-                        A pagar: {formatarMoeda(item.valorPendentePurrinha)}
-                      </Text>
-                    )}
-                  </View>
-
-                  {pendente && item.pedidoIdAtivo !== null && (
-                    <TouchableOpacity
-                      style={[
-                        styles.botaoQuitarPurrinha,
-                        processando && styles.botaoDesabilitado,
-                      ]}
-                      disabled={processando}
-                      onPress={() => handlePagarSomentePurrinha(item)}
-                    >
-                      <Text style={styles.textoBotaoQuitarPurrinha}>✓ PAGAR PURRINHA</Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
               </View>
             );
@@ -389,16 +316,13 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   valorResumo: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: 'bold',
     color: '#212121',
     marginTop: 2,
   },
-  textoPendente: {
-    color: '#E65100',
-  },
   valorResumoVerde: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: 'bold',
     color: '#2E7D32',
     marginTop: 2,
@@ -417,12 +341,12 @@ const styles = StyleSheet.create({
   },
   linhaTopoCard: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
   },
   posicaoBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#FFF3E0',
     borderWidth: 1,
     borderColor: '#FFB74D',
@@ -457,13 +381,9 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
   },
-  badgePendente: {
+  badgeAberta: {
     backgroundColor: '#FFF3E0',
     borderColor: '#FFB74D',
-  },
-  badgePaga: {
-    backgroundColor: '#E8F5E9',
-    borderColor: '#A5D6A7',
   },
   badgeFechada: {
     backgroundColor: '#EEEEEE',
@@ -473,18 +393,15 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: 'bold',
   },
-  textoBadgePendente: {
+  textoBadgeAberta: {
     color: '#E65100',
-  },
-  textoBadgePaga: {
-    color: '#2E7D32',
   },
   textoBadgeFechada: {
     color: '#616161',
   },
   subtextoDetalhe: {
-    fontSize: 12,
-    color: '#616161',
+    fontSize: 13,
+    color: '#424242',
     marginTop: 4,
   },
   subtextoContaBar: {
@@ -494,8 +411,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   botaoRemoverCard: {
-    width: 28,
-    height: 28,
+    width: 30,
+    height: 30,
     borderRadius: 6,
     backgroundColor: '#F5F5F5',
     borderWidth: 1,
@@ -503,51 +420,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  botaoRemoverCardDesabilitado: {
+    opacity: 0.4,
+  },
   textoBotaoRemoverCard: {
     color: '#757575',
     fontWeight: 'bold',
     fontSize: 13,
-  },
-  rodapeCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#F0F0F0',
-    gap: 8,
-  },
-  valoresCard: {
-    flex: 1,
-  },
-  textoTotalRodadas: {
-    fontSize: 12,
-    color: '#616161',
-  },
-  negrito: {
-    fontWeight: 'bold',
-    color: '#212121',
-  },
-  textoValorPendente: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#E65100',
-    marginTop: 2,
-  },
-  botaoQuitarPurrinha: {
-    backgroundColor: '#2E7D32',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  botaoDesabilitado: {
-    opacity: 0.5,
-  },
-  textoBotaoQuitarPurrinha: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 12,
   },
   estadoVazio: {
     flex: 1,

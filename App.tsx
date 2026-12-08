@@ -86,7 +86,6 @@ export default function App() {
             adicionarProdutoUC={dependencias.adicionarProdutoUC}
             finalizarContaUC={dependencias.finalizarContaUC}
             controlarCardapioUC={dependencias.controlarCardapioUC}
-            gerenciarPurrinhaUC={dependencias.gerenciarPurrinhaUC}
             aoIrParaCardapio={() => setTelaAtual('CARDAPIO')}
             aoIrParaPurrinha={() => setTelaAtual('PURRINHA')}
           />

@@ -2,6 +2,7 @@ import { AdicionarProdutoClienteUseCase } from '../usecases/AdicionarProdutoClie
 import { ControlarCardapioEstoqueUseCase } from '../usecases/ControlarCardapioEstoqueUseCase';
 import { FinalizarContaUseCase } from '../usecases/FinalizarContaUseCase';
 import { GerenciarPurrinhaUseCase } from '../usecases/GerenciarPurrinhaUseCase';
+import { PagamentoParcial } from '../entities/PagamentoParcial';
 import { Produto } from '../entities/Produto';
 import { ClienteRepository } from '../../data/repositories/ClienteRepository';
 import { ProdutoRepository } from '../../data/repositories/ProdutoRepository';
@@ -71,34 +72,57 @@ describe('Use Cases — regras de negócio e validações', () => {
     expect(r2.mensagemAlerta).toBeUndefined();
   });
 
-  test('GerenciarPurrinhaUseCase valida quando não há rodadas pendentes para quitar', async () => {
-    const quitarPurrinhaDoPedido = jest
-      .fn()
-      .mockResolvedValueOnce(0)
-      .mockResolvedValueOnce(2);
+  test('GerenciarPurrinhaUseCase limpa apenas contas fechadas e remove jogador do placar', async () => {
+    const removerJogadorDoPlacar = jest.fn(async () => undefined);
+    const limparPlacarContasFechadas = jest.fn(async () => 3);
 
     const clienteRepo = {
-      quitarPurrinhaDoPedido,
+      removerJogadorDoPlacar,
+      limparPlacarContasFechadas,
     } as unknown as ClienteRepository;
 
     const useCase = new GerenciarPurrinhaUseCase(clienteRepo);
 
-    await expect(useCase.pagarSomentePurrinha(99)).rejects.toThrow(
-      'Não há rodadas de Purrinha pendentes'
-    );
-    await expect(useCase.pagarSomentePurrinha(10)).resolves.toBe(2);
+    await useCase.removerJogadorDoPlacar('maria');
+    expect(removerJogadorDoPlacar).toHaveBeenCalledWith('maria');
+
+    await expect(useCase.limparPlacarContasFechadas()).resolves.toBe(3);
   });
 
-  test('FinalizarContaUseCase aciona status de pagamento e arquivamento definitivo', async () => {
+  test('FinalizarContaUseCase valida e registra pagamentos parciais, Pagar depois, estornos e fechamento', async () => {
+    const atualizarStatusPagarDepois = jest.fn(async () => undefined);
+    const registrarPagamentoParcial = jest.fn(
+      async (pedidoId: number, valor: number) => new PagamentoParcial(1, pedidoId, valor)
+    );
+    const estornarPagamentoParcial = jest.fn(async () => undefined);
     const atualizarStatusPagamento = jest.fn(async () => undefined);
     const removerPedidoDefinitivamente = jest.fn(async () => undefined);
 
     const clienteRepo = {
+      atualizarStatusPagarDepois,
+      registrarPagamentoParcial,
+      estornarPagamentoParcial,
       atualizarStatusPagamento,
       removerPedidoDefinitivamente,
     } as unknown as ClienteRepository;
 
     const useCase = new FinalizarContaUseCase(clienteRepo);
+
+    await useCase.marcarPagarDepois(7);
+    expect(atualizarStatusPagarDepois).toHaveBeenCalledWith(7, true);
+
+    await useCase.desmarcarPagarDepois(7);
+    expect(atualizarStatusPagarDepois).toHaveBeenCalledWith(7, false);
+
+    await expect(useCase.registrarPagamentoParcial(7, 0)).rejects.toThrow();
+    await expect(useCase.registrarPagamentoParcial(7, -10)).rejects.toThrow();
+
+    const pag = await useCase.registrarPagamentoParcial(7, 25.5);
+    expect(pag.getValor()).toBe(25.5);
+    expect(registrarPagamentoParcial).toHaveBeenCalledWith(7, 25.5);
+
+    await useCase.estornarPagamentoParcial(1);
+    expect(estornarPagamentoParcial).toHaveBeenCalledWith(1);
 
     await useCase.concluirPagamento(7);
     expect(atualizarStatusPagamento).toHaveBeenCalledWith(7, true);

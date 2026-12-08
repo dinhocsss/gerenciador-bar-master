@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { arredondarMoeda } from '../../domain/utils/moeda';
 
 const NOME_BANCO = 'gerenciador_bar.db';
-const VERSAO_SCHEMA_ATUAL = 2;
+const VERSAO_SCHEMA_ATUAL = 5;
 
 let conexaoPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let filaTransacoes: Promise<unknown> = Promise.resolve();
@@ -84,7 +84,9 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
       data TEXT NOT NULL,
       status_pagamento INTEGER NOT NULL DEFAULT 0,
       derrotas_purrinha INTEGER NOT NULL DEFAULT 0,
-      total_purrinha REAL NOT NULL DEFAULT 0
+      total_purrinha REAL NOT NULL DEFAULT 0,
+      pendurado INTEGER NOT NULL DEFAULT 0,
+      data_pendurado TEXT NULL
     );
 
     CREATE TABLE IF NOT EXISTS clientes (
@@ -113,19 +115,29 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
       valor_registrado REAL NOT NULL,
       pago INTEGER NOT NULL DEFAULT 0,
       data TEXT NOT NULL,
+      estoque_baixado INTEGER NULL,
       FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE SET NULL,
       FOREIGN KEY (produto_id) REFERENCES produtos (id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pagamentos_parciais (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pedido_id INTEGER NOT NULL,
+      valor REAL NOT NULL,
+      data TEXT NOT NULL,
+      FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE CASCADE
     );
 
     CREATE INDEX IF NOT EXISTS idx_itens_pedido_pedido_id ON itens_pedido (pedido_id);
     CREATE INDEX IF NOT EXISTS idx_rodadas_purrinha_pedido_id ON rodadas_purrinha (pedido_id);
     CREATE INDEX IF NOT EXISTS idx_rodadas_purrinha_pago ON rodadas_purrinha (pago);
+    CREATE INDEX IF NOT EXISTS idx_pagamentos_parciais_pedido_id ON pagamentos_parciais (pedido_id);
   `);
 
   const versaoRow = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
-  const versaoAtual = versaoRow?.user_version ?? 0;
+  let versaoAtual = versaoRow?.user_version ?? 0;
 
-  if (versaoAtual < VERSAO_SCHEMA_ATUAL) {
+  if (versaoAtual < 2) {
     // Garante colunas legadas em bancos muito antigos antes de migrar
     const colunasProdutos = await db.getAllAsync<{ name: string }>('PRAGMA table_info(produtos);');
     const nomesProdutos = new Set(colunasProdutos.map((c) => c.name));
@@ -184,8 +196,44 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
         }
       }
 
-      await txn.execAsync(`PRAGMA user_version = ${VERSAO_SCHEMA_ATUAL};`);
+      await txn.execAsync('PRAGMA user_version = 2;');
     });
+
+    versaoAtual = 2;
+  }
+
+  if (versaoAtual < 3) {
+    // Migração incremental v2 -> v3: tabela pagamentos_parciais já garantida por CREATE TABLE IF NOT EXISTS
+    await db.execAsync('PRAGMA user_version = 3;');
+    versaoAtual = 3;
+  }
+
+  if (versaoAtual < 4) {
+    // Migração incremental v3 -> v4: colunas de marcação explícita "Pagar depois"
+    const colunasPedidos = await db.getAllAsync<{ name: string }>('PRAGMA table_info(pedidos);');
+    const nomesPedidos = new Set(colunasPedidos.map((c) => c.name));
+    if (!nomesPedidos.has('pendurado')) {
+      await db.execAsync('ALTER TABLE pedidos ADD COLUMN pendurado INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!nomesPedidos.has('data_pendurado')) {
+      await db.execAsync('ALTER TABLE pedidos ADD COLUMN data_pendurado TEXT NULL;');
+    }
+
+    await db.execAsync('PRAGMA user_version = 4;');
+    versaoAtual = 4;
+  }
+
+  if (versaoAtual < VERSAO_SCHEMA_ATUAL) {
+    // Migração incremental v4 -> v5: registra quanto realmente foi baixado do estoque na Purrinha
+    const colunasRodadas = await db.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(rodadas_purrinha);'
+    );
+    const nomesRodadas = new Set(colunasRodadas.map((c) => c.name));
+    if (!nomesRodadas.has('estoque_baixado')) {
+      await db.execAsync('ALTER TABLE rodadas_purrinha ADD COLUMN estoque_baixado INTEGER NULL;');
+    }
+
+    await db.execAsync(`PRAGMA user_version = ${VERSAO_SCHEMA_ATUAL};`);
   }
 
   // Finaliza pedidos que ficaram pendentes de arquivamento após fechamento abrupto,
@@ -207,7 +255,12 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
 
     for (const row of rodadasOrfas) {
       let valorFinal = row.valor_registrado;
-      if (row.produto_qtd_promo && row.produto_qtd_promo > 1 && row.produto_preco_promo && row.produto_preco_promo > 0) {
+      if (
+        row.produto_qtd_promo &&
+        row.produto_qtd_promo > 1 &&
+        row.produto_preco_promo &&
+        row.produto_preco_promo > 0
+      ) {
         valorFinal = arredondarMoeda(row.produto_preco_promo);
       } else if (row.produto_preco !== null) {
         valorFinal = arredondarMoeda(row.quantidade * row.produto_preco);

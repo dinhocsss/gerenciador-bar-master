@@ -7,7 +7,7 @@ export function normalizarChaveCliente(nome: string): string {
 }
 
 /**
- * Consolida todas as rodadas de Purrinha (ativas e já pagas/encerradas)
+ * Consolida todas as rodadas de Purrinha (de contas abertas e de contas já fechadas)
  * em um placar ordenado por número total de derrotas.
  */
 export function montarPlacarPurrinha(
@@ -57,35 +57,22 @@ export function montarPlacarPurrinha(
   const resumos: ResumoPlacarPurrinha[] = [];
 
   for (const [chaveCliente, grupo] of grupos.entries()) {
-    let derrotasPagas = 0;
-    let derrotasPendentes = 0;
-    let valorPago = 0;
-    let valorPendente = 0;
-
-    for (const rodada of grupo.rodadas) {
-      const valor = rodada.calcularValorAtual();
-      if (rodada.isPago()) {
-        derrotasPagas += 1;
-        valorPago += valor;
-      } else {
-        derrotasPendentes += 1;
-        valorPendente += valor;
-      }
-    }
+    const valorTotal = grupo.rodadas.reduce(
+      (acc, rodada) => acc + rodada.calcularValorAtual(),
+      0
+    );
+    const contaAtiva = grupo.clienteAtivo !== null;
 
     resumos.push({
       chaveCliente,
       clienteNome: grupo.clienteNome,
       clienteIdAtivo: grupo.clienteAtivo ? grupo.clienteAtivo.getId() : null,
       pedidoIdAtivo: grupo.clienteAtivo ? grupo.clienteAtivo.getPedido().getId() : null,
-      contaAtiva: grupo.clienteAtivo !== null,
+      contaAtiva,
+      podeRemoverDoPlacar: !contaAtiva,
       totalDerrotas: grupo.rodadas.length,
-      derrotasPagas,
-      derrotasPendentes,
-      valorTotalPurrinha: arredondarMoeda(valorPago + valorPendente),
-      valorPagoPurrinha: arredondarMoeda(valorPago),
-      valorPendentePurrinha: arredondarMoeda(valorPendente),
-      totalContaBar: grupo.clienteAtivo ? grupo.clienteAtivo.getTotalConsumo() : null,
+      valorTotalPurrinha: arredondarMoeda(valorTotal),
+      totalContaBar: grupo.clienteAtivo ? grupo.clienteAtivo.getSaldoRestante() : null,
       rodadas: grupo.rodadas,
     });
   }
@@ -94,8 +81,8 @@ export function montarPlacarPurrinha(
     if (b.totalDerrotas !== a.totalDerrotas) {
       return b.totalDerrotas - a.totalDerrotas;
     }
-    if (b.valorPendentePurrinha !== a.valorPendentePurrinha) {
-      return b.valorPendentePurrinha - a.valorPendentePurrinha;
+    if (b.valorTotalPurrinha !== a.valorTotalPurrinha) {
+      return b.valorTotalPurrinha - a.valorTotalPurrinha;
     }
     return a.clienteNome.localeCompare(b.clienteNome, 'pt-BR');
   });

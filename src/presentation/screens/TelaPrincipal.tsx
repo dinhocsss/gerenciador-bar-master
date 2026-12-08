@@ -22,14 +22,12 @@ import { GerenciarAtendimentosUseCase } from '../../domain/usecases/GerenciarAte
 import { AdicionarProdutoClienteUseCase } from '../../domain/usecases/AdicionarProdutoClienteUseCase';
 import { FinalizarContaUseCase } from '../../domain/usecases/FinalizarContaUseCase';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
-import { GerenciarPurrinhaUseCase } from '../../domain/usecases/GerenciarPurrinhaUseCase';
 
 interface TelaPrincipalProps {
   gerenciarAtendimentosUC: GerenciarAtendimentosUseCase;
   adicionarProdutoUC: AdicionarProdutoClienteUseCase;
   finalizarContaUC: FinalizarContaUseCase;
   controlarCardapioUC: ControlarCardapioEstoqueUseCase;
-  gerenciarPurrinhaUC: GerenciarPurrinhaUseCase;
   aoIrParaCardapio: () => void;
   aoIrParaPurrinha: () => void;
 }
@@ -39,7 +37,6 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   adicionarProdutoUC,
   finalizarContaUC,
   controlarCardapioUC,
-  gerenciarPurrinhaUC,
   aoIrParaCardapio,
   aoIrParaPurrinha,
 }) => {
@@ -266,13 +263,28 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     }
   };
 
-  const handlePagarSomentePurrinha = async (cliente: Cliente) => {
+  const handleRegistrarPagamentoParcial = async (pedidoId: number, valor: number) => {
     try {
-      await gerenciarPurrinhaUC.pagarSomentePurrinha(cliente.getPedido().getId());
-      await atualizarClienteSelecionado(cliente.getId());
+      await finalizarContaUC.registrarPagamentoParcial(pedidoId, valor);
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
       await carregarDadosIniciais();
     } catch (erro: unknown) {
-      const msg = erro instanceof Error ? erro.message : 'Erro ao quitar a Purrinha.';
+      const msg = erro instanceof Error ? erro.message : 'Erro ao registrar pagamento parcial.';
+      Alert.alert('Erro', msg);
+    }
+  };
+
+  const handleEstornarPagamentoParcial = async (pagamentoId: number) => {
+    try {
+      await finalizarContaUC.estornarPagamentoParcial(pagamentoId);
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao estornar pagamento parcial.';
       Alert.alert('Erro', msg);
     }
   };
@@ -286,6 +298,30 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       await carregarDadosIniciais();
     } catch (erro: unknown) {
       const msg = erro instanceof Error ? erro.message : 'Erro ao estornar rodada de Purrinha.';
+      Alert.alert('Erro', msg);
+    }
+  };
+
+  const handleMarcarPagarDepois = async (cliente: Cliente) => {
+    try {
+      await finalizarContaUC.marcarPagarDepois(cliente.getPedido().getId());
+      setModalDetalhesVisivel(false);
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao marcar como "Pagar depois".';
+      Alert.alert('Atenção', msg);
+    }
+  };
+
+  const handleDesmarcarPagarDepois = async (cliente: Cliente) => {
+    try {
+      await finalizarContaUC.desmarcarPagarDepois(cliente.getPedido().getId());
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao remover "Pagar depois".';
       Alert.alert('Erro', msg);
     }
   };
@@ -331,7 +367,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         const precoFormatado = formatarMoeda(unicoCombo.getPrecoPromocao());
         Alert.alert(
           '🎲 Perdeu na Purrinha!',
-          `Adicionar ${unicoCombo.getQtdPromocao()}x ${unicoCombo.getNome()} (+${precoFormatado}) na conta de "${cliente.getNome()}"?`,
+          `Adicionar ${unicoCombo.getQtdPromocao()}x ${unicoCombo.getNome()} (+${precoFormatado}) na conta de "${cliente.getNome()}"? (Estoque atual: ${unicoCombo.getQuantidadeEstoque()})`,
           [
             { text: 'Cancelar', style: 'cancel' },
             {
@@ -563,28 +599,67 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
               Qual combo o cliente perdeu na rodada?
             </Text>
 
-            {opcoesComboPurrinha.map((prod) => (
-              <TouchableOpacity
-                key={prod.getId()}
-                style={[styles.botaoOpcaoCombo, processando && styles.botaoDesabilitado]}
-                disabled={processando}
-                onPress={() => {
-                  if (clientePerdedorPurrinha) {
-                    void confirmarComboPurrinha(clientePerdedorPurrinha, prod);
-                  }
-                }}
-              >
-                <View style={styles.infoOpcaoCombo}>
-                  <Text style={styles.nomeOpcaoCombo}>{prod.getNome()}</Text>
-                  <Text style={styles.detalheOpcaoCombo}>
-                    Leva {prod.getQtdPromocao()} unidades (Estoque: {prod.getQuantidadeEstoque()})
-                  </Text>
-                </View>
-                <Text style={styles.valorOpcaoCombo}>
-                  + {formatarMoeda(prod.getPrecoPromocao())}
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {opcoesComboPurrinha.map((prod) => {
+              const estoque = prod.getQuantidadeEstoque();
+              const semEstoque = estoque === 0;
+              const estoqueBaixo = estoque > 0 && estoque <= 5;
+
+              return (
+                <TouchableOpacity
+                  key={prod.getId()}
+                  style={[styles.botaoOpcaoCombo, processando && styles.botaoDesabilitado]}
+                  disabled={processando}
+                  onPress={() => {
+                    if (clientePerdedorPurrinha) {
+                      void confirmarComboPurrinha(clientePerdedorPurrinha, prod);
+                    }
+                  }}
+                >
+                  <View style={styles.infoOpcaoCombo}>
+                    <Text style={styles.nomeOpcaoCombo}>{prod.getNome()}</Text>
+                    <Text style={styles.detalheOpcaoCombo}>
+                      Leva {prod.getQtdPromocao()} unidades • + {formatarMoeda(prod.getPrecoPromocao())}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.badgeEstoqueCombo,
+                      semEstoque
+                        ? styles.badgeEstoqueZero
+                        : estoqueBaixo
+                          ? styles.badgeEstoqueBaixo
+                          : styles.badgeEstoqueOk,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.numeroEstoqueCombo,
+                        semEstoque
+                          ? styles.textoEstoqueZero
+                          : estoqueBaixo
+                            ? styles.textoEstoqueBaixo
+                            : styles.textoEstoqueOk,
+                      ]}
+                    >
+                      {estoque}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.labelEstoqueCombo,
+                        semEstoque
+                          ? styles.textoEstoqueZero
+                          : estoqueBaixo
+                            ? styles.textoEstoqueBaixo
+                            : styles.textoEstoqueOk,
+                      ]}
+                    >
+                      {semEstoque ? 'ESGOTADO' : 'EST.'}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
 
             <TouchableOpacity
               style={[
@@ -610,8 +685,11 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         aoBuscarProduto={handleBuscarProduto}
         aoAdicionarProduto={handleAdicionarProduto}
         aoAjustarQuantidadeItem={handleAjustarQuantidadeItem}
-        aoPagarSomentePurrinha={handlePagarSomentePurrinha}
+        aoRegistrarPagamentoParcial={handleRegistrarPagamentoParcial}
+        aoEstornarPagamentoParcial={handleEstornarPagamentoParcial}
         aoEstornarRodadaPurrinha={handleEstornarRodadaPurrinha}
+        aoMarcarPagarDepois={handleMarcarPagarDepois}
+        aoDesmarcarPagarDepois={handleDesmarcarPagarDepois}
         aoFinalizarConta={handleMarcarComoPago}
       />
     </View>
@@ -771,16 +849,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#FFF3E0',
+    backgroundColor: '#FFF8E1',
     borderWidth: 1,
     borderColor: '#FFB74D',
-    borderRadius: 8,
+    borderRadius: 10,
     padding: 12,
     marginBottom: 8,
+    gap: 10,
   },
   infoOpcaoCombo: {
     flex: 1,
-    marginRight: 8,
   },
   nomeOpcaoCombo: {
     fontSize: 16,
@@ -788,14 +866,49 @@ const styles = StyleSheet.create({
     color: '#E65100',
   },
   detalheOpcaoCombo: {
-    fontSize: 12,
-    color: '#757575',
-    marginTop: 2,
-  },
-  valorOpcaoCombo: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 13,
+    fontWeight: '600',
     color: '#2E7D32',
+    marginTop: 3,
+  },
+  badgeEstoqueCombo: {
+    minWidth: 68,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeEstoqueOk: {
+    backgroundColor: '#E8F5E9',
+    borderColor: '#2E7D32',
+  },
+  badgeEstoqueBaixo: {
+    backgroundColor: '#FFF3E0',
+    borderColor: '#FB8C00',
+  },
+  badgeEstoqueZero: {
+    backgroundColor: '#FFEBEE',
+    borderColor: '#D32F2F',
+  },
+  numeroEstoqueCombo: {
+    fontSize: 22,
+    fontWeight: '900',
+    lineHeight: 26,
+  },
+  labelEstoqueCombo: {
+    fontSize: 9,
+    fontWeight: 'bold',
+  },
+  textoEstoqueOk: {
+    color: '#1B5E20',
+  },
+  textoEstoqueBaixo: {
+    color: '#E65100',
+  },
+  textoEstoqueZero: {
+    color: '#C62828',
   },
   inputNomeCliente: {
     borderWidth: 1,

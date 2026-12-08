@@ -12,6 +12,7 @@ export class RodadaPurrinha {
   private pago: boolean;
   private data: Date;
   private produtoAtual: Produto | null;
+  private estoqueBaixado: number | null;
 
   constructor(
     id: number,
@@ -23,7 +24,8 @@ export class RodadaPurrinha {
     valorRegistrado: number,
     pago: boolean = false,
     data: Date = new Date(),
-    produtoAtual: Produto | null = null
+    produtoAtual: Produto | null = null,
+    estoqueBaixado: number | null = null
   ) {
     if (!clienteNome || clienteNome.trim().length === 0) {
       throw new Error('O nome do cliente na rodada de Purrinha não pode ser vazio.');
@@ -41,6 +43,7 @@ export class RodadaPurrinha {
     this.pago = pago;
     this.data = data;
     this.produtoAtual = produtoAtual;
+    this.estoqueBaixado = estoqueBaixado;
   }
 
   public getId(): number {
@@ -83,9 +86,13 @@ export class RodadaPurrinha {
     return this.produtoAtual;
   }
 
+  public getEstoqueBaixado(): number | null {
+    return this.estoqueBaixado;
+  }
+
   /**
-   * Enquanto a rodada está em aberto, reflete a promoção/preço atual do produto no cardápio.
-   * Após o pagamento, preserva o valor efetivamente quitado pelo cliente.
+   * Enquanto a rodada está em aberto na comanda, reflete a promoção/preço atual do cardápio.
+   * Após o fechamento definitivo da conta, preserva o valor registrado no momento da quitação.
    */
   public calcularValorAtual(): number {
     if (this.pago) {
@@ -109,12 +116,9 @@ export interface ResumoPlacarPurrinha {
   clienteIdAtivo: number | null;
   pedidoIdAtivo: number | null;
   contaAtiva: boolean;
+  podeRemoverDoPlacar: boolean;
   totalDerrotas: number;
-  derrotasPagas: number;
-  derrotasPendentes: number;
   valorTotalPurrinha: number;
-  valorPagoPurrinha: number;
-  valorPendentePurrinha: number;
   totalContaBar: number | null;
   rodadas: RodadaPurrinha[];
 }

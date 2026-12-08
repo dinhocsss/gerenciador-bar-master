@@ -3,6 +3,7 @@ import { executarEmTransacao, getDatabaseConnection } from '../database/database
 import { Cliente } from '../../domain/entities/Cliente';
 import { Pedido } from '../../domain/entities/Pedido';
 import { ItemPedido } from '../../domain/entities/ItemPedido';
+import { PagamentoParcial } from '../../domain/entities/PagamentoParcial';
 import { Produto } from '../../domain/entities/Produto';
 import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
 
@@ -12,6 +13,8 @@ interface ClientePedidoRow {
   pedido_id: number;
   pedido_data: string;
   pedido_status_pagamento: number;
+  pedido_pendurado: number;
+  pedido_data_pendurado: string | null;
 }
 
 interface ItemProdutoRow {
@@ -36,12 +39,20 @@ interface RodadaPurrinhaRow {
   valor_registrado: number;
   pago: number;
   data: string;
+  estoque_baixado: number | null;
   produto_atual_id: number | null;
   produto_atual_nome: string | null;
   produto_atual_preco: number | null;
   produto_atual_estoque: number | null;
   produto_atual_qtd_promo: number | null;
   produto_atual_preco_promo: number | null;
+}
+
+interface PagamentoParcialRow {
+  id: number;
+  pedido_id: number;
+  valor: number;
+  data: string;
 }
 
 interface ProdutoRow {
@@ -98,8 +109,13 @@ export class ClienteRepository {
       row.valor_registrado,
       row.pago === 1,
       new Date(row.data),
-      produtoAtual
+      produtoAtual,
+      row.estoque_baixado ?? null
     );
+  }
+
+  private mapRowToPagamentoParcial(row: PagamentoParcialRow): PagamentoParcial {
+    return new PagamentoParcial(row.id, row.pedido_id, row.valor, new Date(row.data));
   }
 
   public async criarClienteComPedido(nomeCliente: string): Promise<Cliente> {
@@ -108,7 +124,7 @@ export class ClienteRepository {
 
     const { novoPedidoId, novoClienteId } = await executarEmTransacao(async (db) => {
       const resultadoPedido = await db.runAsync(
-        'INSERT INTO pedidos (data, status_pagamento, derrotas_purrinha, total_purrinha) VALUES (?, 0, 0, 0)',
+        'INSERT INTO pedidos (data, status_pagamento, derrotas_purrinha, total_purrinha, pendurado, data_pendurado) VALUES (?, 0, 0, 0, 0, NULL)',
         [dataAtual.toISOString()]
       );
       const pedidoId = resultadoPedido.lastInsertRowId;
@@ -124,13 +140,13 @@ export class ClienteRepository {
       };
     });
 
-    const novoPedido = new Pedido(novoPedidoId, dataAtual, false, [], []);
+    const novoPedido = new Pedido(novoPedidoId, dataAtual, false, [], [], [], false, null);
     return new Cliente(novoClienteId, nomeLimpo, novoPedido);
   }
 
   /**
-   * Busca todos os clientes ativos, seus itens e suas rodadas de Purrinha
-   * em 3 consultas em lote (eliminando N+1 queries).
+   * Busca todos os clientes ativos, seus itens, rodadas de Purrinha e pagamentos parciais
+   * em 4 consultas em lote (eliminando N+1 queries).
    */
   public async listarClientesAtivos(): Promise<Cliente[]> {
     const db = await getDatabaseConnection();
@@ -141,7 +157,9 @@ export class ClienteRepository {
         c.nome AS cliente_nome,
         p.id AS pedido_id,
         p.data AS pedido_data,
-        p.status_pagamento AS pedido_status_pagamento
+        p.status_pagamento AS pedido_status_pagamento,
+        p.pendurado AS pedido_pendurado,
+        p.data_pendurado AS pedido_data_pendurado
       FROM clientes c
       INNER JOIN pedidos p ON c.pedido_id = p.id
       WHERE p.status_pagamento = 0
@@ -155,7 +173,7 @@ export class ClienteRepository {
     const pedidoIds = clientesRows.map((row) => row.pedido_id);
     const placeholders = pedidoIds.map(() => '?').join(', ');
 
-    const [itensRows, rodadasRows] = await Promise.all([
+    const [itensRows, rodadasRows, pagamentosRows] = await Promise.all([
       db.getAllAsync<ItemProdutoRow>(
         `
         SELECT
@@ -187,6 +205,7 @@ export class ClienteRepository {
           rp.valor_registrado AS valor_registrado,
           rp.pago AS pago,
           rp.data AS data,
+          rp.estoque_baixado AS estoque_baixado,
           pr.id AS produto_atual_id,
           pr.nome AS produto_atual_nome,
           pr.preco AS produto_atual_preco,
@@ -197,6 +216,15 @@ export class ClienteRepository {
         LEFT JOIN produtos pr ON rp.produto_id = pr.id
         WHERE rp.pedido_id IN (${placeholders})
         ORDER BY rp.id DESC
+        `,
+        pedidoIds
+      ),
+      db.getAllAsync<PagamentoParcialRow>(
+        `
+        SELECT id, pedido_id, valor, data
+        FROM pagamentos_parciais
+        WHERE pedido_id IN (${placeholders})
+        ORDER BY id DESC
         `,
         pedidoIds
       ),
@@ -217,13 +245,23 @@ export class ClienteRepository {
       rodadasPorPedido.set(row.pedido_id, lista);
     }
 
+    const pagamentosPorPedido = new Map<number, PagamentoParcial[]>();
+    for (const row of pagamentosRows) {
+      const lista = pagamentosPorPedido.get(row.pedido_id) ?? [];
+      lista.push(this.mapRowToPagamentoParcial(row));
+      pagamentosPorPedido.set(row.pedido_id, lista);
+    }
+
     return clientesRows.map((row) => {
       const pedido = new Pedido(
         row.pedido_id,
         new Date(row.pedido_data),
         row.pedido_status_pagamento === 1,
         itensPorPedido.get(row.pedido_id) ?? [],
-        rodadasPorPedido.get(row.pedido_id) ?? []
+        rodadasPorPedido.get(row.pedido_id) ?? [],
+        pagamentosPorPedido.get(row.pedido_id) ?? [],
+        row.pedido_pendurado === 1,
+        row.pedido_data_pendurado ? new Date(row.pedido_data_pendurado) : null
       );
       return new Cliente(row.cliente_id, row.cliente_nome, pedido);
     });
@@ -239,7 +277,9 @@ export class ClienteRepository {
         c.nome AS cliente_nome,
         p.id AS pedido_id,
         p.data AS pedido_data,
-        p.status_pagamento AS pedido_status_pagamento
+        p.status_pagamento AS pedido_status_pagamento,
+        p.pendurado AS pedido_pendurado,
+        p.data_pendurado AS pedido_data_pendurado
       FROM clientes c
       INNER JOIN pedidos p ON c.pedido_id = p.id
       WHERE c.id = ?
@@ -249,9 +289,10 @@ export class ClienteRepository {
 
     if (!row) return null;
 
-    const [itens, rodadas] = await Promise.all([
+    const [itens, rodadas, pagamentos] = await Promise.all([
       this.buscarItensPorPedidoId(db, row.pedido_id),
       this.buscarRodadasPorPedidoId(db, row.pedido_id),
+      this.buscarPagamentosPorPedidoId(db, row.pedido_id),
     ]);
 
     const pedido = new Pedido(
@@ -259,7 +300,10 @@ export class ClienteRepository {
       new Date(row.pedido_data),
       row.pedido_status_pagamento === 1,
       itens,
-      rodadas
+      rodadas,
+      pagamentos,
+      row.pedido_pendurado === 1,
+      row.pedido_data_pendurado ? new Date(row.pedido_data_pendurado) : null
     );
 
     return new Cliente(row.cliente_id, row.cliente_nome, pedido);
@@ -390,6 +434,8 @@ export class ClienteRepository {
         produto.getId(),
       ]);
 
+      await this.limparPenduradoSeSaldoZerado(db, pedidoId);
+
       return {
         produtoNome: produto.getNome(),
         estoqueAnterior,
@@ -399,8 +445,96 @@ export class ClienteRepository {
   }
 
   /**
+   * Marca ou desmarca explicitamente a conta como "Pagar depois" (pendurada).
+   */
+  public async atualizarStatusPagarDepois(pedidoId: number, pendurado: boolean): Promise<void> {
+    await executarEmTransacao(async (db) => {
+      const pedidoRow = await db.getFirstAsync<{
+        id: number;
+        data: string;
+        status_pagamento: number;
+        pendurado: number;
+        data_pendurado: string | null;
+      }>(
+        'SELECT id, data, status_pagamento, pendurado, data_pendurado FROM pedidos WHERE id = ?',
+        [pedidoId]
+      );
+
+      if (!pedidoRow || pedidoRow.status_pagamento === 1) {
+        throw new Error('Comanda não encontrada ou já finalizada.');
+      }
+
+      if (!pendurado) {
+        await db.runAsync('UPDATE pedidos SET pendurado = 0, data_pendurado = NULL WHERE id = ?', [
+          pedidoId,
+        ]);
+        return;
+      }
+
+      const saldoAtual = await this.calcularSaldoRestanteNoBanco(db, pedidoId, pedidoRow.data);
+      if (saldoAtual <= 0) {
+        throw new Error('Só é possível marcar "Pagar depois" quando houver saldo em aberto.');
+      }
+
+      const dataPendurado = pedidoRow.data_pendurado ?? new Date().toISOString();
+      await db.runAsync('UPDATE pedidos SET pendurado = 1, data_pendurado = ? WHERE id = ?', [
+        dataPendurado,
+        pedidoId,
+      ]);
+    });
+  }
+
+  /**
+   * Registra um pagamento parcial na conta única do cliente.
+   */
+  public async registrarPagamentoParcial(
+    pedidoId: number,
+    valor: number
+  ): Promise<PagamentoParcial> {
+    const dataAtual = new Date();
+
+    return await executarEmTransacao(async (db) => {
+      const pedidoRow = await db.getFirstAsync<{ id: number; status_pagamento: number }>(
+        'SELECT id, status_pagamento FROM pedidos WHERE id = ?',
+        [pedidoId]
+      );
+
+      if (!pedidoRow || pedidoRow.status_pagamento === 1) {
+        throw new Error('Comanda não encontrada ou já finalizada.');
+      }
+
+      const resultado = await db.runAsync(
+        'INSERT INTO pagamentos_parciais (pedido_id, valor, data) VALUES (?, ?, ?)',
+        [pedidoId, valor, dataAtual.toISOString()]
+      );
+
+      await this.limparPenduradoSeSaldoZerado(db, pedidoId);
+
+      return new PagamentoParcial(resultado.lastInsertRowId, pedidoId, valor, dataAtual);
+    });
+  }
+
+  /**
+   * Estorna um pagamento parcial registrado anteriormente.
+   */
+  public async estornarPagamentoParcial(pagamentoId: number): Promise<void> {
+    await executarEmTransacao(async (db) => {
+      const existente = await db.getFirstAsync<{ id: number }>(
+        'SELECT id FROM pagamentos_parciais WHERE id = ?',
+        [pagamentoId]
+      );
+
+      if (!existente) {
+        throw new Error('Pagamento parcial não encontrado.');
+      }
+
+      await db.runAsync('DELETE FROM pagamentos_parciais WHERE id = ?', [pagamentoId]);
+    });
+  }
+
+  /**
    * Registra uma derrota na Purrinha de forma atômica:
-   * 1. Insere a rodada pendente em rodadas_purrinha
+   * 1. Insere a rodada pendente em rodadas_purrinha (compõe a conta única do cliente)
    * 2. Abate as unidades do combo do estoque do produto
    */
   public async registrarRodadaPurrinha(
@@ -437,13 +571,14 @@ export class ClienteRepository {
       const valorCombo = produto.calcularValorCombo();
 
       const estoqueAnterior = produto.getQuantidadeEstoque();
+      const estoqueBaixado = Math.min(estoqueAnterior, qtdCombo);
       produto.decrementarEstoque(qtdCombo);
       const estoqueAtual = produto.getQuantidadeEstoque();
 
       await db.runAsync(
         `INSERT INTO rodadas_purrinha
-          (pedido_id, cliente_nome, produto_id, produto_nome, quantidade, valor_registrado, pago, data)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+          (pedido_id, cliente_nome, produto_id, produto_nome, quantidade, valor_registrado, pago, data, estoque_baixado)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
         [
           pedidoId,
           clienteRow.nome,
@@ -452,6 +587,7 @@ export class ClienteRepository {
           qtdCombo,
           valorCombo,
           new Date().toISOString(),
+          estoqueBaixado,
         ]
       );
 
@@ -475,50 +611,37 @@ export class ClienteRepository {
     await executarEmTransacao(async (db) => {
       const rodada = await db.getFirstAsync<{
         id: number;
+        pedido_id: number | null;
         produto_id: number | null;
         quantidade: number;
+        estoque_baixado: number | null;
         pago: number;
-      }>('SELECT id, produto_id, quantidade, pago FROM rodadas_purrinha WHERE id = ?', [
-        rodadaId,
-      ]);
+      }>(
+        'SELECT id, pedido_id, produto_id, quantidade, estoque_baixado, pago FROM rodadas_purrinha WHERE id = ?',
+        [rodadaId]
+      );
 
       if (!rodada) {
         throw new Error('Rodada de Purrinha não encontrada.');
       }
 
       if (rodada.pago === 1) {
-        throw new Error('Não é possível estornar uma rodada de Purrinha que já foi paga.');
+        throw new Error('Não é possível estornar uma rodada de Purrinha já encerrada.');
       }
 
       await db.runAsync('DELETE FROM rodadas_purrinha WHERE id = ?', [rodadaId]);
 
-      if (rodada.produto_id !== null) {
+      const qtdDevolver = rodada.estoque_baixado ?? rodada.quantidade;
+      if (rodada.produto_id !== null && qtdDevolver > 0) {
         await db.runAsync(
           'UPDATE produtos SET quantidade_estoque = quantidade_estoque + ? WHERE id = ?',
-          [rodada.quantidade, rodada.produto_id]
-        );
-      }
-    });
-  }
-
-  /**
-   * Quita apenas as rodadas de Purrinha em aberto de um pedido,
-   * congelando o valor pago e mantendo a comanda do bar aberta.
-   */
-  public async quitarPurrinhaDoPedido(pedidoId: number): Promise<number> {
-    return await executarEmTransacao(async (db) => {
-      const rodadas = await this.buscarRodadasPorPedidoId(db, pedidoId);
-      const pendentes = rodadas.filter((r) => !r.isPago());
-
-      for (const rodada of pendentes) {
-        const valorAtual = rodada.calcularValorAtual();
-        await db.runAsync(
-          'UPDATE rodadas_purrinha SET pago = 1, valor_registrado = ? WHERE id = ?',
-          [valorAtual, rodada.getId()]
+          [qtdDevolver, rodada.produto_id]
         );
       }
 
-      return pendentes.length;
+      if (rodada.pedido_id !== null) {
+        await this.limparPenduradoSeSaldoZerado(db, rodada.pedido_id);
+      }
     });
   }
 
@@ -535,6 +658,7 @@ export class ClienteRepository {
         rp.valor_registrado AS valor_registrado,
         rp.pago AS pago,
         rp.data AS data,
+        rp.estoque_baixado AS estoque_baixado,
         pr.id AS produto_atual_id,
         pr.nome AS produto_atual_nome,
         pr.preco AS produto_atual_preco,
@@ -550,35 +674,35 @@ export class ClienteRepository {
   }
 
   /**
-   * Remove do placar todas as rodadas já quitadas de um jogador específico.
-   * Nunca apaga rodadas em aberto (pago = 0).
+   * Remove do placar todas as rodadas de um jogador cuja conta já foi fechada.
+   * Nunca apaga rodadas vinculadas a uma comanda ainda aberta.
    */
   public async removerJogadorDoPlacar(chaveClienteNormalizada: string): Promise<void> {
     await executarEmTransacao(async (db) => {
-      const pendentes = await db.getFirstAsync<{ total: number }>(
-        'SELECT COUNT(*) AS total FROM rodadas_purrinha WHERE LOWER(TRIM(cliente_nome)) = ? AND pago = 0',
+      const abertas = await db.getFirstAsync<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM rodadas_purrinha WHERE LOWER(TRIM(cliente_nome)) = ? AND pedido_id IS NOT NULL',
         [chaveClienteNormalizada]
       );
 
-      if ((pendentes?.total ?? 0) > 0) {
+      if ((abertas?.total ?? 0) > 0) {
         throw new Error(
-          'Este jogador ainda possui Purrinha em aberto na comanda. Quite a Purrinha antes de removê-lo do placar.'
+          'Este jogador está com a comanda aberta. Feche a conta dele primeiro ou estorne a rodada na comanda.'
         );
       }
 
       await db.runAsync(
-        'DELETE FROM rodadas_purrinha WHERE LOWER(TRIM(cliente_nome)) = ? AND pago = 1',
+        'DELETE FROM rodadas_purrinha WHERE LOWER(TRIM(cliente_nome)) = ? AND pedido_id IS NULL',
         [chaveClienteNormalizada]
       );
     });
   }
 
   /**
-   * Remove do placar todos os registros de Purrinha já pagos (mantendo pendências ativas).
+   * Remove do placar todos os registros de Purrinha de contas já fechadas.
    */
-  public async limparPlacarQuitados(): Promise<number> {
+  public async limparPlacarContasFechadas(): Promise<number> {
     return await executarEmTransacao(async (db) => {
-      const res = await db.runAsync('DELETE FROM rodadas_purrinha WHERE pago = 1');
+      const res = await db.runAsync('DELETE FROM rodadas_purrinha WHERE pedido_id IS NULL');
       return res.changes;
     });
   }
@@ -596,7 +720,7 @@ export class ClienteRepository {
   /**
    * Arquiva definitivamente a comanda paga:
    * quita e desvincula as rodadas de Purrinha (para continuarem no placar)
-   * e remove o pedido, cliente e itens_pedido.
+   * e remove o pedido, cliente, itens_pedido e pagamentos_parciais (via CASCADE).
    */
   public async removerPedidoDefinitivamente(pedidoId: number): Promise<void> {
     await executarEmTransacao(async (db) => {
@@ -618,6 +742,40 @@ export class ClienteRepository {
 
       await db.runAsync('DELETE FROM pedidos WHERE id = ?', [pedidoId]);
     });
+  }
+
+  private async calcularSaldoRestanteNoBanco(
+    db: SQLite.SQLiteDatabase,
+    pedidoId: number,
+    dataPedidoIso: string
+  ): Promise<number> {
+    const [itens, rodadas, pagamentos] = await Promise.all([
+      this.buscarItensPorPedidoId(db, pedidoId),
+      this.buscarRodadasPorPedidoId(db, pedidoId),
+      this.buscarPagamentosPorPedidoId(db, pedidoId),
+    ]);
+
+    const pedido = new Pedido(pedidoId, new Date(dataPedidoIso), false, itens, rodadas, pagamentos);
+    return pedido.calcularSaldoRestante();
+  }
+
+  private async limparPenduradoSeSaldoZerado(
+    db: SQLite.SQLiteDatabase,
+    pedidoId: number
+  ): Promise<void> {
+    const pedidoRow = await db.getFirstAsync<{ data: string; pendurado: number }>(
+      'SELECT data, pendurado FROM pedidos WHERE id = ?',
+      [pedidoId]
+    );
+
+    if (!pedidoRow || pedidoRow.pendurado !== 1) return;
+
+    const saldoRestante = await this.calcularSaldoRestanteNoBanco(db, pedidoId, pedidoRow.data);
+    if (saldoRestante <= 0) {
+      await db.runAsync('UPDATE pedidos SET pendurado = 0, data_pendurado = NULL WHERE id = ?', [
+        pedidoId,
+      ]);
+    }
   }
 
   private async buscarItensPorPedidoId(
@@ -663,6 +821,7 @@ export class ClienteRepository {
         rp.valor_registrado AS valor_registrado,
         rp.pago AS pago,
         rp.data AS data,
+        rp.estoque_baixado AS estoque_baixado,
         pr.id AS produto_atual_id,
         pr.nome AS produto_atual_nome,
         pr.preco AS produto_atual_preco,
@@ -678,5 +837,22 @@ export class ClienteRepository {
     );
 
     return rows.map((row) => this.mapRowToRodadaPurrinha(row));
+  }
+
+  private async buscarPagamentosPorPedidoId(
+    db: SQLite.SQLiteDatabase,
+    pedidoId: number
+  ): Promise<PagamentoParcial[]> {
+    const rows = await db.getAllAsync<PagamentoParcialRow>(
+      `
+      SELECT id, pedido_id, valor, data
+      FROM pagamentos_parciais
+      WHERE pedido_id = ?
+      ORDER BY id DESC
+      `,
+      [pedidoId]
+    );
+
+    return rows.map((row) => this.mapRowToPagamentoParcial(row));
   }
 }

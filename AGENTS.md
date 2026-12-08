@@ -33,15 +33,16 @@ Run `typecheck`, `lint`, and `test` before declaring any task done.
 ## Architecture & Domain Rules
 
 O código segue 3 camadas sob `src/`:
-- `src/data/`: banco SQLite local (`gerenciador_bar.db` via `expo-sqlite` com conexão singleton, `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, fila serializada de transações em `database.ts` e migração via `PRAGMA user_version`) e repositórios (`ClienteRepository`, `ProdutoRepository`).
-- `src/domain/`: entidades (`Cliente`, `Pedido`, `ItemPedido`, `Produto`, `RodadaPurrinha`), casos de uso (`GerenciarAtendimentosUseCase`, `AdicionarProdutoClienteUseCase`, `FinalizarContaUseCase`, `ControlarCardapioEstoqueUseCase`, `GerenciarPurrinhaUseCase`), utilitários (`moeda.ts`, `placarPurrinha.ts`) e testes unitários (`src/domain/__tests__/`).
+- `src/data/`: banco SQLite local (`gerenciador_bar.db` via `expo-sqlite` com conexão singleton, `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, fila serializada de transações em `database.ts` e migração incremental via `PRAGMA user_version`) e repositórios (`ClienteRepository`, `ProdutoRepository`).
+- `src/domain/`: entidades (`Cliente`, `Pedido`, `ItemPedido`, `Produto`, `RodadaPurrinha`, `PagamentoParcial`), casos de uso (`GerenciarAtendimentosUseCase`, `AdicionarProdutoClienteUseCase`, `FinalizarContaUseCase`, `ControlarCardapioEstoqueUseCase`, `GerenciarPurrinhaUseCase`), utilitários (`moeda.ts`, `datas.ts`, `placarPurrinha.ts`) e testes unitários (`src/domain/__tests__/`).
 - `src/presentation/`: telas (`TelaPrincipal`, `TelaCardapio`, `TelaPurrinha`) e componentes (`CardCliente`, `ModalDetalhesCliente`), usando `react-native-safe-area-context` e `expo-status-bar`.
 
-Regras de negócio críticas da Purrinha e promoções:
-- As derrotas de Purrinha ficam na tabela dedicada `rodadas_purrinha` (separada de `itens_pedido`), abatendo estoque atomicamente junto ao registro.
-- **Pagamento parcial:** é possível quitar somente a Purrinha (`pago = 1`) mantendo a comanda do bar aberta e permitindo que o cliente continue jogando e acumulando novas rodadas pendentes sem cobrança dupla.
-- **Permanência no placar:** ao arquivar uma comanda fechada, as rodadas de Purrinha são quitadas e desvinculadas (`pedido_id = NULL`) para permanecerem no placar até o dono remover o jogador ou limpar os quitados.
-- **Recálculo de promoções:** itens de consumo e rodadas de Purrinha **em aberto** recalculam automaticamente pelo preço/promoção atual do produto no cardápio; rodadas **já pagas** preservam o valor quitado (`valor_registrado`).
+Regras de negócio críticas de conta única, fiado, Purrinha e promoções:
+- **Conta única (Purrinha sem pagamento separado):** as derrotas de Purrinha ficam na tabela `rodadas_purrinha` (abatendo estoque atomicamente junto ao registro), mas **nunca** são pagas separadamente — o valor das rodadas compõe a conta única do cliente.
+- **Pagamento parcial e "Pagar depois" (dias em atraso):** pagamentos parciais ficam na tabela `pagamentos_parciais` (vinculada a `pedidos` com `ON DELETE CASCADE`) com histórico e estorno individual. O saldo restante é `max(0, totalBruto - totalPagoParcial)`. A marcação explícita `"Pagar depois"` (`pedidos.pendurado` e `pedidos.data_pendurado`, `user_version = 4`) exibe etiqueta visual no card e nos detalhes e conta **dias em atraso** por dias de calendário locais a partir de `data_pendurado` (mantendo aviso a partir de `pedidos.data` para contas não marcadas que virarem o dia em aberto). Enquanto houver saldo restante (`> 0`), a etiqueta permanece mesmo após pagamentos parciais e só é removida ao zerar o saldo ou quitar a conta.
+- **Permanência no placar da Purrinha:** ao arquivar definitivamente uma comanda fechada, as rodadas de Purrinha são quitadas e desvinculadas (`pedido_id = NULL`) para permanecerem no placar (`CONTA FECHADA`) até o dono remover o jogador ou limpar as contas fechadas.
+- **Recálculo de promoções:** itens de consumo e rodadas de Purrinha **em aberto** recalculam automaticamente pelo preço/promoção atual do produto no cardápio; rodadas de contas já fechadas preservam o valor registrado (`valor_registrado`).
+- **Migrações seguras:** qualquer evolução no schema do SQLite deve ser incremental via `PRAGMA user_version` e `CREATE TABLE IF NOT EXISTS`, sem `DROP TABLE` nem perda de dados existentes.
 
 ## Building with EAS
 
