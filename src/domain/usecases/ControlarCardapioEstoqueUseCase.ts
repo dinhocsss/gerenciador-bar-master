@@ -1,8 +1,8 @@
-import { ProdutoRepository } from '../../data/repositories/ProdutoRepository';
+import { IProdutoRepository } from '../repositories/IProdutoRepository';
 import { Produto } from '../entities/Produto';
 
 export class ControlarCardapioEstoqueUseCase {
-  constructor(private produtoRepo: ProdutoRepository) {}
+  constructor(private produtoRepo: IProdutoRepository) {}
 
   public async listarCardapio(): Promise<Produto[]> {
     return await this.produtoRepo.listarTodos();

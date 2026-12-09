@@ -1,9 +1,9 @@
-import { ClienteRepository } from '../../data/repositories/ClienteRepository';
+import { IClienteRepository } from '../repositories/IClienteRepository';
 import { ResumoPlacarPurrinha } from '../entities/RodadaPurrinha';
 import { montarPlacarPurrinha } from '../utils/placarPurrinha';
 
 export class GerenciarPurrinhaUseCase {
-  constructor(private clienteRepo: ClienteRepository) {}
+  constructor(private clienteRepo: IClienteRepository) {}
 
   public async listarPlacar(): Promise<ResumoPlacarPurrinha[]> {
     const [rodadas, clientesAtivos] = await Promise.all([

@@ -4,6 +4,9 @@ import {
   Text,
   StyleSheet,
   FlatList,
+  RefreshControl,
+  AppState,
+  ActivityIndicator,
   TouchableOpacity,
   Modal,
   TextInput,
@@ -12,6 +15,7 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Produto } from '../../domain/entities/Produto';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
 import {
@@ -20,20 +24,30 @@ import {
   parsearDecimalSeguro,
   parsearInteiroSeguro,
 } from '../../domain/utils/moeda';
+import { MenuLateral, TelaApp } from '../components/MenuLateral';
+import { obterProdutosEmCache, salvarProdutosEmCache } from '../state/cacheSessao';
+import { colors } from '../../theme/colors';
 
 interface TelaCardapioProps {
   controlarCardapioUC: ControlarCardapioEstoqueUseCase;
-  aoVoltar: () => void;
+  aoNavegar: (destino: TelaApp) => void;
+  aoSair: () => Promise<void>;
 }
 
 export const TelaCardapio: React.FC<TelaCardapioProps> = ({
   controlarCardapioUC,
-  aoVoltar,
+  aoNavegar,
+  aoSair,
 }) => {
-  const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [produtos, setProdutos] = useState<Produto[]>(() => obterProdutosEmCache() ?? []);
+  const [carregandoInicial, setCarregandoInicial] = useState(
+    () => obterProdutosEmCache() === null
+  );
   const [modalVisivel, setModalVisivel] = useState(false);
   const [produtoEditando, setProdutoEditando] = useState<Produto | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [atualizando, setAtualizando] = useState(false);
+  const [menuVisivel, setMenuVisivel] = useState(false);
 
   const [nome, setNome] = useState('');
   const [precoTexto, setPrecoTexto] = useState('');
@@ -44,8 +58,11 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
   const carregarCardapio = useCallback(async () => {
     try {
       const lista = await controlarCardapioUC.listarCardapio();
+      salvarProdutosEmCache(lista);
       setProdutos(lista);
+      setCarregandoInicial(false);
     } catch (erro: unknown) {
+      setCarregandoInicial(false);
       const msg = erro instanceof Error ? erro.message : 'Não foi possível carregar o cardápio.';
       Alert.alert('Erro', msg);
     }
@@ -57,6 +74,7 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
       try {
         const lista = await controlarCardapioUC.listarCardapio();
         if (ativo) {
+          salvarProdutosEmCache(lista);
           setProdutos(lista);
         }
       } catch (erro: unknown) {
@@ -64,13 +82,35 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
         if (ativo) {
           Alert.alert('Erro', msg);
         }
+      } finally {
+        if (ativo) {
+          setCarregandoInicial(false);
+        }
       }
     };
     void carregar();
+
+    const appStateSubscription = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active' && ativo) {
+        void carregar();
+      }
+    });
+
     return () => {
       ativo = false;
+      appStateSubscription.remove();
     };
   }, [controlarCardapioUC]);
+
+  const handleAtualizar = async () => {
+    if (atualizando) return;
+    setAtualizando(true);
+    try {
+      await carregarCardapio();
+    } finally {
+      setAtualizando(false);
+    }
+  };
 
   const abrirModalNovoProduto = () => {
     setProdutoEditando(null);
@@ -190,29 +230,103 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
     );
   };
 
+  const handleConfirmarLogout = () => {
+    Alert.alert('Sair da Conta', 'Deseja encerrar sua sessão neste aparelho?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Sair',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await aoSair();
+          } catch (erro: unknown) {
+            const msg = erro instanceof Error ? erro.message : 'Falha ao encerrar sessão.';
+            Alert.alert('Erro', msg);
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.barraSuperior}>
-        <TouchableOpacity style={styles.botaoVoltar} onPress={aoVoltar}>
-          <Text style={styles.textoBotaoVoltar}>← VOLTAR</Text>
-        </TouchableOpacity>
-        <Text style={styles.tituloTela}>CARDÁPIO E ESTOQUE</Text>
-        <View style={{ width: 70 }} />
+        <View style={styles.grupoEsquerdaTopo}>
+          <TouchableOpacity
+            style={styles.botaoIconeTopo}
+            onPress={() => setMenuVisivel(true)}
+            accessibilityLabel="Abrir menu"
+            hitSlop={6}
+          >
+            <MaterialCommunityIcons name="menu" size={26} color={colors.onPrimary} />
+          </TouchableOpacity>
+          <Text style={styles.tituloTela}>Cardápio e Estoque</Text>
+        </View>
+
+        <View style={styles.botoesTopo}>
+          <TouchableOpacity
+            style={styles.botaoIconeTopo}
+            onPress={() => aoNavegar('PRINCIPAL')}
+            accessibilityLabel="Voltar para Comandas"
+            hitSlop={4}
+          >
+            <MaterialCommunityIcons
+              name="receipt-text-outline"
+              size={24}
+              color={colors.onPrimary}
+            />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {produtos.length === 0 ? (
-        <View style={styles.estadoVazio}>
+      <MenuLateral
+        visivel={menuVisivel}
+        telaAtual="CARDAPIO"
+        aoFechar={() => setMenuVisivel(false)}
+        aoNavegar={aoNavegar}
+        aoSair={handleConfirmarLogout}
+      />
+
+      {carregandoInicial && produtos.length === 0 ? (
+        <View style={styles.estadoCarregando}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.textoCarregando}>Carregando cardápio...</Text>
+        </View>
+      ) : produtos.length === 0 ? (
+        <ScrollView
+          contentContainerStyle={styles.estadoVazio}
+          refreshControl={
+            <RefreshControl
+              refreshing={atualizando}
+              onRefresh={() => {
+                void handleAtualizar();
+              }}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+            />
+          }
+        >
           <Text style={styles.iconeVazio}>📋</Text>
           <Text style={styles.tituloVazio}>Cardápio vazio</Text>
           <Text style={styles.subtituloVazio}>
-            Toque no botão &quot;+&quot; abaixo para cadastrar bebidas e porções no banco de dados.
+            Toque no botão &quot;+&quot; abaixo para cadastrar bebidas e porções ou puxe para atualizar.
           </Text>
-        </View>
+        </ScrollView>
       ) : (
         <FlatList
           data={produtos}
           keyExtractor={(item) => String(item.getId())}
           contentContainerStyle={styles.listaProdutos}
+          refreshControl={
+            <RefreshControl
+              refreshing={atualizando}
+              onRefresh={() => {
+                void handleAtualizar();
+              }}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+            />
+          }
           renderItem={({ item }) => {
             const semEstoque = item.getQuantidadeEstoque() === 0;
             return (
@@ -383,49 +497,56 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.background,
   },
   barraSuperior: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
-    elevation: 2,
+    borderBottomColor: colors.border,
+    elevation: 3,
   },
-  botaoVoltar: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    backgroundColor: '#EEEEEE',
+  grupoEsquerdaTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  textoBotaoVoltar: {
-    fontWeight: 'bold',
-    color: '#424242',
-    fontSize: 13,
+  botoesTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  botaoIconeTopo: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tituloTela: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#212121',
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.onPrimary,
+    letterSpacing: 0.2,
   },
   listaProdutos: {
     padding: 12,
     paddingBottom: 90,
   },
   cardProduto: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
     padding: 14,
     marginBottom: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: colors.border,
     elevation: 1,
   },
   infoProduto: {
@@ -435,12 +556,12 @@ const styles = StyleSheet.create({
   nomeProduto: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
   },
   precoProduto: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.success,
     marginTop: 2,
   },
   linhaEstoque: {
@@ -451,22 +572,22 @@ const styles = StyleSheet.create({
   },
   textoEstoque: {
     fontSize: 13,
-    color: '#616161',
+    color: colors.textSecondary,
   },
   textoEstoqueZerado: {
-    color: '#D32F2F',
+    color: colors.danger,
     fontWeight: 'bold',
   },
   badgeEsgotado: {
-    backgroundColor: '#FFEBEE',
+    backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: '#EF9A9A',
+    borderColor: colors.dangerBorder,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   textoBadgeEsgotado: {
-    color: '#D32F2F',
+    color: colors.danger,
     fontSize: 10,
     fontWeight: 'bold',
   },
@@ -476,35 +597,46 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   botaoEditar: {
-    backgroundColor: '#E3F2FD',
+    backgroundColor: colors.primarySoft,
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#90CAF9',
+    borderColor: colors.primary,
   },
   textoBotaoEditar: {
-    color: '#1976D2',
+    color: colors.onPrimary,
     fontWeight: 'bold',
     fontSize: 12,
   },
   botaoRemover: {
-    backgroundColor: '#FFEBEE',
+    backgroundColor: colors.dangerSoft,
     width: 34,
     height: 34,
     borderRadius: 6,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#EF9A9A',
+    borderColor: colors.dangerBorder,
   },
   textoBotaoRemover: {
-    color: '#D32F2F',
+    color: colors.danger,
     fontWeight: 'bold',
     fontSize: 14,
   },
-  estadoVazio: {
+  estadoCarregando: {
     flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  textoCarregando: {
+    marginTop: 12,
+    fontSize: 15,
+    color: colors.textSecondary,
+  },
+  estadoVazio: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 32,
@@ -516,12 +648,12 @@ const styles = StyleSheet.create({
   tituloVazio: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#424242',
+    color: colors.textPrimary,
     marginBottom: 8,
   },
   subtituloVazio: {
     fontSize: 14,
-    color: '#757575',
+    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
   },
@@ -532,20 +664,22 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#1976D2',
+    backgroundColor: colors.primary,
+    borderWidth: 1,
+    borderColor: colors.border,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
   },
   iconeMais: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 32,
     fontWeight: 'bold',
     marginTop: -2,
   },
   fundoModal: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: colors.overlay,
   },
   scrollModal: {
     flexGrow: 1,
@@ -555,32 +689,35 @@ const styles = StyleSheet.create({
   },
   caixaModal: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 12,
     padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
     elevation: 5,
   },
   tituloModal: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
     marginBottom: 16,
   },
   labelInput: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#616161',
+    color: colors.textSecondary,
     marginBottom: 6,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#BDBDBD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     height: 44,
     fontSize: 15,
     marginBottom: 14,
-    color: '#212121',
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
   },
   linhaInputsDuplos: {
     flexDirection: 'row',
@@ -601,20 +738,20 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   botaoCancelar: {
-    backgroundColor: '#EEEEEE',
+    backgroundColor: colors.surfaceMuted,
   },
   textoBotaoCancelar: {
-    color: '#424242',
+    color: colors.textPrimary,
     fontWeight: 'bold',
   },
   botaoSalvar: {
-    backgroundColor: '#1976D2',
+    backgroundColor: colors.primary,
   },
   botaoDesabilitado: {
     opacity: 0.5,
   },
   textoBotaoSalvar: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontWeight: 'bold',
   },
 });

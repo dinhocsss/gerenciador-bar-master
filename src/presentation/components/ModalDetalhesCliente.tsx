@@ -23,6 +23,7 @@ import {
   formatarMoeda,
   parsearDecimalSeguro,
 } from '../../domain/utils/moeda';
+import { colors } from '../../theme/colors';
 
 interface ModalDetalhesClienteProps {
   visivel: boolean;
@@ -610,7 +611,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                     void handleConfirmarPagamentoParcial();
                   }}
                 >
-                  <Text style={styles.textoBotaoConfirmar}>
+                  <Text style={styles.textoBotaoConfirmarParcial}>
                     {enviando ? 'SALVANDO...' : 'CONFIRMAR'}
                   </Text>
                 </TouchableOpacity>
@@ -747,7 +748,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                   disabled={!produtoSelecionado || enviando}
                   onPress={handleConfirmarAdicao}
                 >
-                  <Text style={styles.textoBotaoConfirmar}>
+                  <Text style={styles.textoBotaoConfirmarParcial}>
                     {enviando ? 'SALVANDO...' : 'CONFIRMAR'}
                   </Text>
                 </TouchableOpacity>
@@ -763,11 +764,11 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
 const styles = StyleSheet.create({
   fundoEscuro: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: colors.overlay,
     justifyContent: 'flex-end',
   },
   containerModal: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
     minHeight: '78%',
@@ -779,7 +780,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: '#EEEEEE',
+    borderBottomColor: colors.border,
     paddingBottom: 12,
     marginBottom: 12,
   },
@@ -790,37 +791,37 @@ const styles = StyleSheet.create({
   tituloCliente: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.textPrimary,
     textTransform: 'uppercase',
   },
   badgeAtrasoModal: {
     alignSelf: 'flex-start',
     marginTop: 4,
-    backgroundColor: '#FFEBEE',
+    backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: '#EF9A9A',
+    borderColor: colors.dangerBorder,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 8,
   },
   badgePenduradoHojeModal: {
-    backgroundColor: '#FFF3E0',
-    borderColor: '#FFB74D',
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warningBorder,
   },
   textoBadgeAtrasoModal: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#C62828',
+    color: colors.danger,
   },
   textoBadgePenduradoHojeModal: {
-    color: '#E65100',
+    color: colors.warning,
   },
   botaoFecharModal: {
     padding: 6,
   },
   textoBotaoFecharModal: {
     fontSize: 20,
-    color: '#757575',
+    color: colors.textSecondary,
     fontWeight: 'bold',
   },
   conteudo: {
@@ -836,7 +837,7 @@ const styles = StyleSheet.create({
   subtituloSecao: {
     fontSize: 13,
     fontWeight: 'bold',
-    color: '#757575',
+    color: colors.textSecondary,
     marginBottom: 8,
     textTransform: 'uppercase',
   },
@@ -846,7 +847,7 @@ const styles = StyleSheet.create({
     minHeight: 72,
   },
   textoVazio: {
-    color: '#9E9E9E',
+    color: colors.textSecondary,
     fontSize: 15,
     textAlign: 'center',
     marginTop: 12,
@@ -857,7 +858,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#F5F5F5',
+    borderBottomColor: colors.surfaceMuted,
   },
   infoItem: {
     flex: 1,
@@ -866,11 +867,11 @@ const styles = StyleSheet.create({
   nomeItem: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#212121',
+    color: colors.textPrimary,
   },
   detalheUnitario: {
     fontSize: 12,
-    color: '#2E7D32',
+    color: colors.textSecondary,
     marginTop: 2,
   },
   direitaItem: {
@@ -880,7 +881,7 @@ const styles = StyleSheet.create({
   subtotalItem: {
     fontSize: 15,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
   },
   controlesItemMini: {
     flexDirection: 'row',
@@ -895,29 +896,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   botaoMiniMenos: {
-    backgroundColor: '#FFEBEE',
-    borderColor: '#EF9A9A',
+    backgroundColor: colors.dangerSoft,
+    borderColor: colors.dangerBorder,
   },
   textoBotaoMiniMenos: {
-    color: '#D32F2F',
+    color: colors.danger,
     fontWeight: 'bold',
     fontSize: 16,
     lineHeight: 18,
   },
   botaoMiniMais: {
-    backgroundColor: '#E8F5E9',
-    borderColor: '#A5D6A7',
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
   },
   textoBotaoMiniMais: {
-    color: '#2E7D32',
+    color: colors.onPrimary,
     fontWeight: 'bold',
     fontSize: 16,
     lineHeight: 18,
   },
   blocoPurrinha: {
-    backgroundColor: '#FFF8E1',
+    backgroundColor: colors.primarySoft,
     borderWidth: 1,
-    borderColor: '#FFD54F',
+    borderColor: colors.primary,
     borderRadius: 10,
     padding: 10,
     marginTop: 12,
@@ -934,37 +935,37 @@ const styles = StyleSheet.create({
   tituloPurrinha: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#E65100',
+    color: colors.onPrimary,
   },
   valorPurrinhaResumo: {
     fontSize: 15,
     fontWeight: 'bold',
-    color: '#E65100',
+    color: colors.onPrimary,
   },
   detalhePurrinha: {
     fontSize: 12,
-    color: '#6D4C41',
+    color: colors.textSecondary,
     marginTop: 2,
   },
   botaoEstornarPurrinha: {
     marginTop: 8,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#EF9A9A',
+    borderColor: colors.dangerBorder,
     paddingVertical: 7,
     paddingHorizontal: 10,
     borderRadius: 6,
     alignItems: 'center',
   },
   textoBotaoEstornarPurrinha: {
-    color: '#D32F2F',
+    color: colors.danger,
     fontSize: 12,
     fontWeight: 'bold',
   },
   blocoParciais: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: colors.successSoft,
     borderWidth: 1,
-    borderColor: '#A5D6A7',
+    borderColor: colors.successBorder,
     borderRadius: 10,
     padding: 10,
     marginTop: 12,
@@ -978,12 +979,12 @@ const styles = StyleSheet.create({
   tituloParciais: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.success,
   },
   totalParciais: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.success,
   },
   linhaParcial: {
     flexDirection: 'row',
@@ -991,31 +992,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 5,
     borderTopWidth: 1,
-    borderTopColor: '#C8E6C9',
+    borderTopColor: colors.successBorder,
   },
   textoLinhaParcial: {
     fontSize: 13,
-    color: '#1B5E20',
+    color: colors.textPrimary,
     fontWeight: '600',
   },
   botaoEstornarParcial: {
     width: 26,
     height: 26,
     borderRadius: 6,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#EF9A9A',
+    borderColor: colors.dangerBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   textoBotaoEstornarParcial: {
-    color: '#D32F2F',
+    color: colors.danger,
     fontWeight: 'bold',
     fontSize: 12,
   },
   rodapeComanda: {
     borderTopWidth: 1,
-    borderTopColor: '#E0E0E0',
+    borderTopColor: colors.border,
     paddingTop: 10,
     marginTop: 8,
   },
@@ -1026,12 +1027,12 @@ const styles = StyleSheet.create({
   },
   textoResumoBruto: {
     fontSize: 12,
-    color: '#616161',
+    color: colors.textSecondary,
   },
   textoResumoPago: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.success,
   },
   linhaTotal: {
     flexDirection: 'row',
@@ -1042,17 +1043,17 @@ const styles = StyleSheet.create({
   labelTotal: {
     fontSize: 15,
     fontWeight: 'bold',
-    color: '#424242',
+    color: colors.textPrimary,
   },
   valorTotal: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.textPrimary,
   },
   botaoPagarDepois: {
-    backgroundColor: '#FFF8E1',
+    backgroundColor: colors.warningSoft,
     borderWidth: 1.5,
-    borderColor: '#FB8C00',
+    borderColor: colors.warning,
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: 'center',
@@ -1060,14 +1061,14 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   textoBotaoPagarDepois: {
-    color: '#E65100',
+    color: colors.warning,
     fontWeight: 'bold',
     fontSize: 13,
   },
   botaoDesmarcarPagarDepois: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
-    borderColor: '#BDBDBD',
+    borderColor: colors.border,
     paddingVertical: 9,
     borderRadius: 8,
     alignItems: 'center',
@@ -1075,7 +1076,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   textoBotaoDesmarcarPagarDepois: {
-    color: '#616161',
+    color: colors.textSecondary,
     fontWeight: 'bold',
     fontSize: 12,
   },
@@ -1094,30 +1095,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   botaoAdicionarProduto: {
-    backgroundColor: '#E3F2FD',
+    backgroundColor: colors.primarySoft,
     borderWidth: 1,
-    borderColor: '#1976D2',
+    borderColor: colors.primary,
   },
   textoBotaoAdicionar: {
-    color: '#1976D2',
+    color: colors.onPrimary,
     fontWeight: 'bold',
     fontSize: 12,
   },
   botaoParcial: {
-    backgroundColor: '#FFF3E0',
+    backgroundColor: colors.warningSoft,
     borderWidth: 1,
-    borderColor: '#FB8C00',
+    borderColor: colors.warning,
   },
   textoBotaoParcial: {
-    color: '#E65100',
+    color: colors.warning,
     fontWeight: 'bold',
     fontSize: 12,
   },
   botaoFinalizarConta: {
-    backgroundColor: '#2E7D32',
+    backgroundColor: colors.success,
   },
   textoBotaoFinalizar: {
-    color: '#FFFFFF',
+    color: colors.onDark,
     fontWeight: 'bold',
     fontSize: 12,
   },
@@ -1125,59 +1126,63 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   cardSaldoAtual: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.background,
     borderRadius: 10,
     padding: 14,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: colors.border,
     alignItems: 'center',
   },
   labelSaldoAtual: {
     fontSize: 13,
-    color: '#616161',
+    color: colors.textSecondary,
   },
   valorSaldoAtual: {
     fontSize: 26,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.textPrimary,
     marginTop: 4,
   },
   labelInputParcial: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#424242',
+    color: colors.textPrimary,
     marginBottom: 8,
   },
   inputParcial: {
     borderWidth: 1.5,
-    borderColor: '#FB8C00',
+    borderColor: colors.warning,
     borderRadius: 10,
     paddingHorizontal: 14,
     height: 54,
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#212121',
-    backgroundColor: '#FFFFFF',
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
   },
   textoPreviewRestante: {
     marginTop: 10,
     fontSize: 14,
     fontWeight: '600',
-    color: '#E65100',
+    color: colors.warning,
   },
   botaoConfirmarParcial: {
-    backgroundColor: '#E65100',
+    backgroundColor: colors.warning,
+  },
+  textoBotaoConfirmarParcial: {
+    color: colors.onDark,
+    fontWeight: 'bold',
   },
   barraPesquisaContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.background,
     borderRadius: 8,
     paddingHorizontal: 12,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: colors.border,
   },
   iconeLupa: {
     fontSize: 18,
@@ -1187,7 +1192,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 44,
     fontSize: 16,
-    color: '#212121',
+    color: colors.textPrimary,
   },
   itemBusca: {
     flexDirection: 'row',
@@ -1196,15 +1201,15 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: colors.border,
     marginBottom: 8,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.surface,
     gap: 10,
   },
   itemBuscaSelecionado: {
-    borderColor: '#1976D2',
+    borderColor: colors.primary,
     borderWidth: 2,
-    backgroundColor: '#E3F2FD',
+    backgroundColor: colors.primarySoft,
   },
   infoBusca: {
     flex: 1,
@@ -1212,12 +1217,12 @@ const styles = StyleSheet.create({
   nomeProdutoBusca: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
   },
   precoProdutoBusca: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#2E7D32',
+    color: colors.textSecondary,
     marginTop: 4,
   },
   badgeEstoqueGrande: {
@@ -1230,16 +1235,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeEstoqueOk: {
-    backgroundColor: '#E8F5E9',
-    borderColor: '#2E7D32',
+    backgroundColor: colors.successSoft,
+    borderColor: colors.success,
   },
   badgeEstoqueBaixo: {
-    backgroundColor: '#FFF3E0',
-    borderColor: '#FB8C00',
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warning,
   },
   badgeEstoqueZero: {
-    backgroundColor: '#FFEBEE',
-    borderColor: '#D32F2F',
+    backgroundColor: colors.dangerSoft,
+    borderColor: colors.danger,
   },
   numeroEstoqueGrande: {
     fontSize: 24,
@@ -1252,16 +1257,18 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   textoEstoqueOk: {
-    color: '#1B5E20',
+    color: colors.success,
   },
   textoEstoqueBaixo: {
-    color: '#E65100',
+    color: colors.warning,
   },
   textoEstoqueZero: {
-    color: '#C62828',
+    color: colors.danger,
   },
   painelQuantidade: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
     padding: 12,
     borderRadius: 8,
     flexDirection: 'row',
@@ -1272,7 +1279,7 @@ const styles = StyleSheet.create({
   labelQuantidade: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#424242',
+    color: colors.textPrimary,
     flex: 1,
     marginRight: 8,
   },
@@ -1285,37 +1292,37 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#1976D2',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   textoBotaoQtd: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 20,
     fontWeight: 'bold',
   },
   valorQuantidade: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
     minWidth: 24,
     textAlign: 'center',
   },
   botaoVoltar: {
-    backgroundColor: '#EEEEEE',
+    backgroundColor: colors.surfaceMuted,
   },
   textoBotaoVoltar: {
-    color: '#424242',
+    color: colors.textPrimary,
     fontWeight: 'bold',
   },
   botaoConfirmarAdicao: {
-    backgroundColor: '#1976D2',
+    backgroundColor: colors.primary,
   },
   botaoDesabilitado: {
     opacity: 0.5,
   },
   textoBotaoConfirmar: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontWeight: 'bold',
   },
 });

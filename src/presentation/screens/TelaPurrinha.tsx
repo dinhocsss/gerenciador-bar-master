@@ -4,30 +4,48 @@ import {
   Text,
   StyleSheet,
   FlatList,
+  ScrollView,
+  RefreshControl,
+  AppState,
+  ActivityIndicator,
   TouchableOpacity,
   Alert,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ResumoPlacarPurrinha } from '../../domain/entities/RodadaPurrinha';
 import { GerenciarPurrinhaUseCase } from '../../domain/usecases/GerenciarPurrinhaUseCase';
 import { formatarMoeda } from '../../domain/utils/moeda';
+import { MenuLateral, TelaApp } from '../components/MenuLateral';
+import { obterPlacarEmCache, salvarPlacarEmCache } from '../state/cacheSessao';
+import { colors } from '../../theme/colors';
 
 interface TelaPurrinhaProps {
   gerenciarPurrinhaUC: GerenciarPurrinhaUseCase;
-  aoVoltar: () => void;
+  aoNavegar: (destino: TelaApp) => void;
+  aoSair: () => Promise<void>;
 }
 
 export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
   gerenciarPurrinhaUC,
-  aoVoltar,
+  aoNavegar,
+  aoSair,
 }) => {
-  const [placar, setPlacar] = useState<ResumoPlacarPurrinha[]>([]);
+  const [placar, setPlacar] = useState<ResumoPlacarPurrinha[]>(() => obterPlacarEmCache() ?? []);
+  const [carregandoInicial, setCarregandoInicial] = useState(
+    () => obterPlacarEmCache() === null
+  );
   const [processando, setProcessando] = useState(false);
+  const [atualizando, setAtualizando] = useState(false);
+  const [menuVisivel, setMenuVisivel] = useState(false);
 
   const carregarPlacar = useCallback(async () => {
     try {
       const lista = await gerenciarPurrinhaUC.listarPlacar();
+      salvarPlacarEmCache(lista);
       setPlacar(lista);
+      setCarregandoInicial(false);
     } catch (erro: unknown) {
+      setCarregandoInicial(false);
       const msg =
         erro instanceof Error ? erro.message : 'Não foi possível carregar o placar da Purrinha.';
       Alert.alert('Erro', msg);
@@ -40,6 +58,7 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
       try {
         const lista = await gerenciarPurrinhaUC.listarPlacar();
         if (ativo) {
+          salvarPlacarEmCache(lista);
           setPlacar(lista);
         }
       } catch (erro: unknown) {
@@ -48,13 +67,35 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
         if (ativo) {
           Alert.alert('Erro', msg);
         }
+      } finally {
+        if (ativo) {
+          setCarregandoInicial(false);
+        }
       }
     };
     void carregar();
+
+    const appStateSubscription = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active' && ativo) {
+        void carregar();
+      }
+    });
+
     return () => {
       ativo = false;
+      appStateSubscription.remove();
     };
   }, [gerenciarPurrinhaUC]);
+
+  const handleAtualizar = async () => {
+    if (atualizando) return;
+    setAtualizando(true);
+    try {
+      await carregarPlacar();
+    } finally {
+      setAtualizando(false);
+    }
+  };
 
   const handleRemoverDoPlacar = (item: ResumoPlacarPurrinha) => {
     if (processando) return;
@@ -126,25 +167,79 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
   const valorTotalMesa = placar.reduce((acc, c) => acc + c.valorTotalPurrinha, 0);
   const temAlgumaContaFechada = placar.some((c) => c.podeRemoverDoPlacar);
 
+  const handleConfirmarLogout = () => {
+    if (processando) return;
+    Alert.alert('Sair da Conta', 'Deseja encerrar sua sessão neste aparelho?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Sair',
+        style: 'destructive',
+        onPress: async () => {
+          setProcessando(true);
+          try {
+            await aoSair();
+          } catch (erro: unknown) {
+            const msg = erro instanceof Error ? erro.message : 'Falha ao encerrar sessão.';
+            Alert.alert('Erro', msg);
+          } finally {
+            setProcessando(false);
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.barraSuperior}>
-        <TouchableOpacity style={styles.botaoVoltar} onPress={aoVoltar}>
-          <Text style={styles.textoBotaoVoltar}>← VOLTAR</Text>
-        </TouchableOpacity>
-        <Text style={styles.tituloTela}>🎲 PLACAR DA PURRINHA</Text>
-        {temAlgumaContaFechada ? (
+        <View style={styles.grupoEsquerdaTopo}>
           <TouchableOpacity
-            style={styles.botaoLimpar}
+            style={styles.botaoIconeTopo}
             disabled={processando}
-            onPress={handleLimparContasFechadas}
+            onPress={() => setMenuVisivel(true)}
+            accessibilityLabel="Abrir menu"
+            hitSlop={6}
           >
-            <Text style={styles.textoBotaoLimpar}>LIMPAR</Text>
+            <MaterialCommunityIcons name="menu" size={26} color={colors.onPrimary} />
           </TouchableOpacity>
-        ) : (
-          <View style={{ width: 64 }} />
-        )}
+          <Text style={styles.tituloTela}>Purrinha</Text>
+        </View>
+
+        <View style={styles.botoesTopo}>
+          {temAlgumaContaFechada && (
+            <TouchableOpacity
+              style={styles.botaoLimpar}
+              disabled={processando}
+              onPress={handleLimparContasFechadas}
+              accessibilityLabel="Limpar contas fechadas do placar"
+            >
+              <Text style={styles.textoBotaoLimpar}>LIMPAR</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={styles.botaoIconeTopo}
+            disabled={processando}
+            onPress={() => aoNavegar('PRINCIPAL')}
+            accessibilityLabel="Voltar para Comandas"
+            hitSlop={4}
+          >
+            <MaterialCommunityIcons
+              name="receipt-text-outline"
+              size={24}
+              color={colors.onPrimary}
+            />
+          </TouchableOpacity>
+        </View>
       </View>
+
+      <MenuLateral
+        visivel={menuVisivel}
+        telaAtual="PURRINHA"
+        desabilitado={processando}
+        aoFechar={() => setMenuVisivel(false)}
+        aoNavegar={aoNavegar}
+        aoSair={handleConfirmarLogout}
+      />
 
       {placar.length > 0 && (
         <View style={styles.painelResumo}>
@@ -162,19 +257,46 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
         </View>
       )}
 
-      {placar.length === 0 ? (
-        <View style={styles.estadoVazio}>
+      {carregandoInicial && placar.length === 0 ? (
+        <View style={styles.estadoCarregando}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.textoCarregando}>Carregando placar...</Text>
+        </View>
+      ) : placar.length === 0 ? (
+        <ScrollView
+          contentContainerStyle={styles.estadoVazio}
+          refreshControl={
+            <RefreshControl
+              refreshing={atualizando}
+              onRefresh={() => {
+                void handleAtualizar();
+              }}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+            />
+          }
+        >
           <Text style={styles.iconeVazio}>🎲</Text>
           <Text style={styles.tituloVazio}>Ninguém perdeu na Purrinha ainda</Text>
           <Text style={styles.subtituloVazio}>
             Quando você tocar no botão &quot;🎲 Purrinha&quot; no card de algum cliente, o placar de derrotas aparecerá aqui e o valor será somado à conta do cliente.
           </Text>
-        </View>
+        </ScrollView>
       ) : (
         <FlatList
           data={placar}
           keyExtractor={(item) => item.chaveCliente}
           contentContainerStyle={styles.lista}
+          refreshControl={
+            <RefreshControl
+              refreshing={atualizando}
+              onRefresh={() => {
+                void handleAtualizar();
+              }}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+            />
+          }
           renderItem={({ item, index }) => {
             const statusTexto = item.contaAtiva ? 'CONTA ABERTA' : 'CONTA FECHADA';
 
@@ -246,56 +368,63 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.background,
   },
   barraSuperior: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
-    elevation: 2,
+    borderBottomColor: colors.border,
+    elevation: 3,
   },
-  botaoVoltar: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    backgroundColor: '#EEEEEE',
+  grupoEsquerdaTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  textoBotaoVoltar: {
-    fontWeight: 'bold',
-    color: '#424242',
-    fontSize: 13,
+  botoesTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  botaoIconeTopo: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tituloTela: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#E65100',
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.onPrimary,
+    letterSpacing: 0.2,
   },
   botaoLimpar: {
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 6,
-    backgroundColor: '#FFEBEE',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#EF9A9A',
+    borderColor: colors.dangerBorder,
   },
   textoBotaoLimpar: {
     fontWeight: 'bold',
-    color: '#D32F2F',
+    color: colors.danger,
     fontSize: 11,
   },
   painelResumo: {
-    backgroundColor: '#FFF3E0',
+    backgroundColor: colors.primarySoft,
     margin: 12,
     marginBottom: 4,
     padding: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#FFB74D',
+    borderColor: colors.primary,
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'center',
@@ -307,36 +436,36 @@ const styles = StyleSheet.create({
   divisorVertical: {
     width: 1,
     height: '80%',
-    backgroundColor: '#FFCC80',
+    backgroundColor: colors.primary,
   },
   labelResumo: {
     fontSize: 11,
-    color: '#E65100',
+    color: colors.textSecondary,
     fontWeight: '600',
     textTransform: 'uppercase',
   },
   valorResumo: {
     fontSize: 17,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.onPrimary,
     marginTop: 2,
   },
   valorResumoVerde: {
     fontSize: 17,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.onPrimary,
     marginTop: 2,
   },
   lista: {
     padding: 12,
   },
   cardPerdedor: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 10,
     padding: 12,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: colors.border,
     elevation: 1,
   },
   linhaTopoCard: {
@@ -347,16 +476,16 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: '#FFF3E0',
+    backgroundColor: colors.primary,
     borderWidth: 1,
-    borderColor: '#FFB74D',
+    borderColor: colors.border,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
   },
   textoPosicao: {
     fontWeight: 'bold',
-    color: '#E65100',
+    color: colors.onPrimary,
     fontSize: 13,
   },
   infoCentral: {
@@ -372,7 +501,7 @@ const styles = StyleSheet.create({
   textoLinhaPrincipal: {
     fontSize: 15,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
     textTransform: 'uppercase',
   },
   badgeStatus: {
@@ -382,31 +511,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgeAberta: {
-    backgroundColor: '#FFF3E0',
-    borderColor: '#FFB74D',
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warningBorder,
   },
   badgeFechada: {
-    backgroundColor: '#EEEEEE',
-    borderColor: '#BDBDBD',
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.border,
   },
   textoBadgeStatus: {
     fontSize: 9,
     fontWeight: 'bold',
   },
   textoBadgeAberta: {
-    color: '#E65100',
+    color: colors.warning,
   },
   textoBadgeFechada: {
-    color: '#616161',
+    color: colors.textSecondary,
   },
   subtextoDetalhe: {
     fontSize: 13,
-    color: '#424242',
+    color: colors.textPrimary,
     marginTop: 4,
   },
   subtextoContaBar: {
     fontSize: 12,
-    color: '#2E7D32',
+    color: colors.success,
     fontWeight: '600',
     marginTop: 2,
   },
@@ -414,9 +543,9 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 6,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -424,12 +553,23 @@ const styles = StyleSheet.create({
     opacity: 0.4,
   },
   textoBotaoRemoverCard: {
-    color: '#757575',
+    color: colors.textSecondary,
     fontWeight: 'bold',
     fontSize: 13,
   },
-  estadoVazio: {
+  estadoCarregando: {
     flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  textoCarregando: {
+    marginTop: 12,
+    fontSize: 15,
+    color: colors.textSecondary,
+  },
+  estadoVazio: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 32,
@@ -441,13 +581,13 @@ const styles = StyleSheet.create({
   tituloVazio: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#424242',
+    color: colors.textPrimary,
     marginBottom: 8,
     textAlign: 'center',
   },
   subtituloVazio: {
     fontSize: 14,
-    color: '#757575',
+    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
   },

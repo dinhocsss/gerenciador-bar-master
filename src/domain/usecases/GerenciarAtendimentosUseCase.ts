@@ -1,8 +1,8 @@
-import { ClienteRepository } from '../../data/repositories/ClienteRepository';
+import { IClienteRepository } from '../repositories/IClienteRepository';
 import { Cliente } from '../entities/Cliente';
 
 export class GerenciarAtendimentosUseCase {
-  constructor(private clienteRepo: ClienteRepository) {}
+  constructor(private clienteRepo: IClienteRepository) {}
 
   // Lista todos os clientes ativos para renderizar os cards na tela principal (UC01)
   public async listarClientesAtivos(): Promise<Cliente[]> {

@@ -6,6 +6,10 @@ import { ItemPedido } from '../../domain/entities/ItemPedido';
 import { PagamentoParcial } from '../../domain/entities/PagamentoParcial';
 import { Produto } from '../../domain/entities/Produto';
 import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
+import {
+  IClienteRepository,
+  ResultadoMovimentacaoEstoque,
+} from '../../domain/repositories/IClienteRepository';
 
 interface ClientePedidoRow {
   cliente_id: number;
@@ -64,13 +68,9 @@ interface ProdutoRow {
   preco_promocao: number;
 }
 
-export interface ResultadoMovimentacaoEstoque {
-  produtoNome: string;
-  estoqueAnterior: number;
-  estoqueAtual: number;
-}
+export type { ResultadoMovimentacaoEstoque };
 
-export class ClienteRepository {
+export class ClienteRepository implements IClienteRepository {
   private mapRowToItemPedido(row: ItemProdutoRow): ItemPedido {
     const produto = new Produto(
       row.produto_id,

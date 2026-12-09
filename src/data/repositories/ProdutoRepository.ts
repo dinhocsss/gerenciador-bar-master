@@ -1,5 +1,6 @@
 import { getDatabaseConnection } from '../database/database';
 import { Produto } from '../../domain/entities/Produto';
+import { IProdutoRepository } from '../../domain/repositories/IProdutoRepository';
 
 interface ProdutoRow {
   id: number;
@@ -10,7 +11,7 @@ interface ProdutoRow {
   preco_promocao: number;
 }
 
-export class ProdutoRepository {
+export class ProdutoRepository implements IProdutoRepository {
   private mapRowToEntity(row: ProdutoRow): Produto {
     return new Produto(
       row.id,

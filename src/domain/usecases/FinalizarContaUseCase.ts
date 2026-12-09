@@ -1,9 +1,9 @@
-import { ClienteRepository } from '../../data/repositories/ClienteRepository';
+import { IClienteRepository } from '../repositories/IClienteRepository';
 import { PagamentoParcial } from '../entities/PagamentoParcial';
 import { arredondarMoeda } from '../utils/moeda';
 
 export class FinalizarContaUseCase {
-  constructor(private clienteRepo: ClienteRepository) {}
+  constructor(private clienteRepo: IClienteRepository) {}
 
   // Marca explicitamente a conta como "Pagar depois" (pendurada/fiado)
   public async marcarPagarDepois(pedidoId: number): Promise<void> {

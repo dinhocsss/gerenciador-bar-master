@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Cliente } from '../../domain/entities/Cliente';
 import { formatarMoeda } from '../../domain/utils/moeda';
+import { colors } from '../../theme/colors';
 
 interface CardClienteProps {
   cliente: Cliente;
@@ -153,54 +154,54 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     margin: 6,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#C8E6C9',
+    borderColor: colors.border,
     overflow: 'hidden',
     elevation: 2,
     minHeight: 142,
     justifyContent: 'space-between',
   },
   cardAtrasado: {
-    borderColor: '#E53935',
+    borderColor: colors.danger,
     borderWidth: 1.5,
   },
   cardPenduradoHoje: {
-    borderColor: '#FB8C00',
+    borderColor: colors.warning,
     borderWidth: 1.5,
   },
   cabecalho: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: colors.primarySoft,
     paddingVertical: 8,
     paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: '#C8E6C9',
+    borderBottomColor: colors.border,
   },
   cabecalhoAtrasado: {
-    backgroundColor: '#FFEBEE',
-    borderBottomColor: '#FFCDD2',
+    backgroundColor: colors.dangerSoft,
+    borderBottomColor: colors.dangerBorder,
   },
   cabecalhoPenduradoHoje: {
-    backgroundColor: '#FFF3E0',
-    borderBottomColor: '#FFCC80',
+    backgroundColor: colors.warningSoft,
+    borderBottomColor: colors.warningBorder,
   },
   nomeCliente: {
     fontWeight: 'bold',
     fontSize: 15,
-    color: '#2E7D32',
+    color: colors.onPrimary,
     flex: 1,
     marginRight: 8,
     textTransform: 'uppercase',
   },
   nomeClienteAtrasado: {
-    color: '#C62828',
+    color: colors.danger,
   },
   nomeClientePenduradoHoje: {
-    color: '#E65100',
+    color: colors.warning,
   },
   areaToqueBolinha: {
     padding: 2,
@@ -210,14 +211,14 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#2E7D32',
-    backgroundColor: '#FFFFFF',
+    borderColor: colors.onPrimary,
+    backgroundColor: colors.surface,
   },
   bolinhaPagamentoAtrasado: {
-    borderColor: '#C62828',
+    borderColor: colors.danger,
   },
   bolinhaPagamentoPenduradoHoje: {
-    borderColor: '#E65100',
+    borderColor: colors.warning,
   },
   corpo: {
     padding: 10,
@@ -235,12 +236,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   badgeAtraso: {
-    backgroundColor: '#FFEBEE',
-    borderColor: '#EF9A9A',
+    backgroundColor: colors.dangerSoft,
+    borderColor: colors.dangerBorder,
   },
   badgePenduradoHoje: {
-    backgroundColor: '#FFF3E0',
-    borderColor: '#FFB74D',
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warningBorder,
   },
   textoBadgeStatus: {
     fontSize: 10,
@@ -248,38 +249,38 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   textoBadgeAtraso: {
-    color: '#C62828',
+    color: colors.danger,
   },
   textoBadgePenduradoHoje: {
-    color: '#E65100',
+    color: colors.warning,
   },
   resumoItens: {
     fontSize: 12,
-    color: '#757575',
+    color: colors.textSecondary,
     marginBottom: 4,
   },
   valorSubtotal: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
   },
   valorSubtotalAtrasado: {
-    color: '#B71C1C',
+    color: colors.danger,
   },
   valorSubtotalPenduradoHoje: {
-    color: '#E65100',
+    color: colors.warning,
   },
   textoPagoParcial: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#2E7D32',
+    color: colors.success,
     marginTop: 2,
   },
   botaoPurrinha: {
     marginTop: 8,
-    backgroundColor: '#FFF3E0',
+    backgroundColor: colors.primarySoft,
     borderWidth: 1,
-    borderColor: '#FFB74D',
+    borderColor: colors.primary,
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 12,
@@ -290,6 +291,6 @@ const styles = StyleSheet.create({
   textoBotaoPurrinha: {
     fontSize: 11,
     fontWeight: 'bold',
-    color: '#E65100',
+    color: colors.onPrimary,
   },
 });

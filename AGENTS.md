@@ -1,4 +1,4 @@
-This is an Expo/React Native mobile application (`gerenciador-bar` — controle de comandas, cardápio/estoque, promoções por lote e placar da Purrinha). Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+This is an Expo/React Native mobile application (`Amarelo` / `gerenciador-bar` — controle de comandas, cardápio/estoque, promoções por lote, fiado e placar da Purrinha). Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
 
@@ -26,23 +26,26 @@ Run `typecheck`, `lint`, and `test` before declaring any task done.
 
 ## Navigation & Routing
 
-- A navegação atual é feita por estado local (`telaAtual: 'PRINCIPAL' | 'CARDAPIO' | 'PURRINHA'`) em `App.tsx`, com injeção manual dos casos de uso via `useMemo`.
+- A navegação atual é feita por estado local (`telaAtual: 'PRINCIPAL' | 'CARDAPIO' | 'PURRINHA'`) em `App.tsx`, com proteção de sessão JWT (`TelaLogin` enquanto `!sessao`) e injeção manual dos casos de uso via `useMemo`.
 - **Não migre para Expo Router** nem crie pasta `src/app/`, a menos que o usuário solicite explicitamente essa migração.
-- Ao sair de `TelaPrincipal` para outra tela, garanta que qualquer fechamento de conta pendente na janela de 5s de "Desfazer" seja arquivado antes da troca.
+- Ao sair de `TelaPrincipal` para outra tela ou ao fazer logout, garanta que qualquer fechamento de conta pendente na janela de 5s de "Desfazer" seja arquivado antes da troca.
 
 ## Architecture & Domain Rules
 
-O código segue 3 camadas sob `src/`:
-- `src/data/`: banco SQLite local (`gerenciador_bar.db` via `expo-sqlite` com conexão singleton, `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, fila serializada de transações em `database.ts` e migração incremental via `PRAGMA user_version`) e repositórios (`ClienteRepository`, `ProdutoRepository`).
-- `src/domain/`: entidades (`Cliente`, `Pedido`, `ItemPedido`, `Produto`, `RodadaPurrinha`, `PagamentoParcial`), casos de uso (`GerenciarAtendimentosUseCase`, `AdicionarProdutoClienteUseCase`, `FinalizarContaUseCase`, `ControlarCardapioEstoqueUseCase`, `GerenciarPurrinhaUseCase`), utilitários (`moeda.ts`, `datas.ts`, `placarPurrinha.ts`) e testes unitários (`src/domain/__tests__/`).
-- `src/presentation/`: telas (`TelaPrincipal`, `TelaCardapio`, `TelaPurrinha`) e componentes (`CardCliente`, `ModalDetalhesCliente`), usando `react-native-safe-area-context` e `expo-status-bar`.
+O código segue 3 camadas sob `src/` (além do tema central em `src/theme/colors.ts` e scripts SQL em `supabase/`):
+- `src/data/`:
+  - `src/data/supabase/`: camada ativa de autenticação e persistência no **Supabase** (Free Tier): `supabaseClient.ts` (leitura estática de `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_ANON_KEY`, nunca `service_role`), `secureStorage.ts` (persistência JWT criptografada em `expo-secure-store` com chunking de 1800 caracteres), `authService.ts`, `supabaseError.ts`, `SupabaseClienteRepository.ts` e `SupabaseProdutoRepository.ts` (consultas em lote + RPCs atômicas definidas em `supabase/schema.sql` com RLS obrigatório exigindo `auth.uid()`).
+  - `src/data/database/` e `src/data/repositories/`: implementação legada em SQLite local (`expo-sqlite`) mantida compatível com as mesmas interfaces e coberta pelos testes de integração em memória.
+- `src/domain/`: entidades (`Cliente`, `Pedido`, `ItemPedido`, `Produto`, `RodadaPurrinha`, `PagamentoParcial`), interfaces de repositório (`IClienteRepository`, `IProdutoRepository`), casos de uso (`GerenciarAtendimentosUseCase`, `AdicionarProdutoClienteUseCase`, `FinalizarContaUseCase`, `ControlarCardapioEstoqueUseCase`, `GerenciarPurrinhaUseCase`), utilitários (`moeda.ts`, `datas.ts`, `placarPurrinha.ts`) e testes unitários (`src/domain/__tests__/`).
+- `src/presentation/`: telas (`TelaLogin`, `TelaPrincipal`, `TelaCardapio`, `TelaPurrinha`) e componentes (`CardCliente`, `ModalDetalhesCliente`, `LogoAmarelo`), usando `react-native-safe-area-context`, `expo-status-bar`, `RefreshControl` + recarga ao retornar ao primeiro plano (`AppState`) e tokens de `src/theme/colors.ts` (texto escuro `#241F18` sempre sobre fundos amarelos).
 
 Regras de negócio críticas de conta única, fiado, Purrinha e promoções:
-- **Conta única (Purrinha sem pagamento separado):** as derrotas de Purrinha ficam na tabela `rodadas_purrinha` (abatendo estoque atomicamente junto ao registro), mas **nunca** são pagas separadamente — o valor das rodadas compõe a conta única do cliente.
-- **Pagamento parcial e "Pagar depois" (dias em atraso):** pagamentos parciais ficam na tabela `pagamentos_parciais` (vinculada a `pedidos` com `ON DELETE CASCADE`) com histórico e estorno individual. O saldo restante é `max(0, totalBruto - totalPagoParcial)`. A marcação explícita `"Pagar depois"` (`pedidos.pendurado` e `pedidos.data_pendurado`, `user_version = 4`) exibe etiqueta visual no card e nos detalhes e conta **dias em atraso** por dias de calendário locais a partir de `data_pendurado` (mantendo aviso a partir de `pedidos.data` para contas não marcadas que virarem o dia em aberto). Enquanto houver saldo restante (`> 0`), a etiqueta permanece mesmo após pagamentos parciais e só é removida ao zerar o saldo ou quitar a conta.
+- **Segurança (Auth + RLS):** todas as 6 tabelas do PostgreSQL têm RLS habilitado com acesso bloqueado para `anon` e permitido apenas para sessões JWT autenticadas (`auth.uid() IS NOT NULL`). Operações compostas (lançamento/ajuste de itens, purrinha, estornos, pagamento parcial, "Pagar depois" e arquivamento) rodam via funções RPC `SECURITY INVOKER` com bloqueio `FOR UPDATE`.
+- **Conta única (Purrinha sem pagamento separado):** as derrotas de Purrinha ficam na tabela `rodadas_purrinha` (abatendo estoque atomicamente junto ao registro e gravando `estoque_baixado`), mas **nunca** são pagas separadamente — o valor das rodadas compõe a conta única do cliente.
+- **Pagamento parcial e "Pagar depois" (dias em atraso):** pagamentos parciais ficam na tabela `pagamentos_parciais` (vinculada a `pedidos` com `ON DELETE CASCADE`) com histórico e estorno individual. O saldo restante é `max(0, totalBruto - totalPagoParcial)`. A marcação explícita `"Pagar depois"` (`pedidos.pendurado` e `pedidos.data_pendurado`) exibe etiqueta visual no card e nos detalhes e conta **dias em atraso** por dias de calendário locais a partir de `data_pendurado` (mantendo aviso a partir de `pedidos.data` para contas não marcadas que virarem o dia em aberto). Enquanto houver saldo restante (`> 0`), a etiqueta permanece mesmo após pagamentos parciais e só é removida ao zerar o saldo ou quitar a conta.
 - **Permanência no placar da Purrinha:** ao arquivar definitivamente uma comanda fechada, as rodadas de Purrinha são quitadas e desvinculadas (`pedido_id = NULL`) para permanecerem no placar (`CONTA FECHADA`) até o dono remover o jogador ou limpar as contas fechadas.
 - **Recálculo de promoções:** itens de consumo e rodadas de Purrinha **em aberto** recalculam automaticamente pelo preço/promoção atual do produto no cardápio; rodadas de contas já fechadas preservam o valor registrado (`valor_registrado`).
-- **Migrações seguras:** qualquer evolução no schema do SQLite deve ser incremental via `PRAGMA user_version` e `CREATE TABLE IF NOT EXISTS`, sem `DROP TABLE` nem perda de dados existentes.
+- **Migrações seguras:** qualquer evolução no schema do PostgreSQL (`supabase/schema.sql`) ou SQLite deve ser idempotente/incremental, sem `DROP TABLE` nem perda de dados existentes.
 
 ## Building with EAS
 

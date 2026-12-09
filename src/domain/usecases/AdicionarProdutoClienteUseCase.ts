@@ -1,5 +1,5 @@
-import { ClienteRepository } from '../../data/repositories/ClienteRepository';
-import { ProdutoRepository } from '../../data/repositories/ProdutoRepository';
+import { IClienteRepository } from '../repositories/IClienteRepository';
+import { IProdutoRepository } from '../repositories/IProdutoRepository';
 import { Produto } from '../entities/Produto';
 
 export interface ResultadoAdicaoItem {
@@ -9,8 +9,8 @@ export interface ResultadoAdicaoItem {
 
 export class AdicionarProdutoClienteUseCase {
   constructor(
-    private clienteRepo: ClienteRepository,
-    private produtoRepo: ProdutoRepository
+    private clienteRepo: IClienteRepository,
+    private produtoRepo: IProdutoRepository
   ) {}
 
   private montarResultadoEstoque(

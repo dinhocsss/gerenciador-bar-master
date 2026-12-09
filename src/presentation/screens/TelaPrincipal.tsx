@@ -4,6 +4,10 @@ import {
   Text,
   StyleSheet,
   FlatList,
+  ScrollView,
+  RefreshControl,
+  AppState,
+  ActivityIndicator,
   TouchableOpacity,
   Modal,
   TextInput,
@@ -11,12 +15,21 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Cliente } from '../../domain/entities/Cliente';
 import { Produto } from '../../domain/entities/Produto';
 import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
 import { formatarMoeda } from '../../domain/utils/moeda';
 import { CardCliente } from '../components/CardCliente';
+import { MenuLateral, TelaApp } from '../components/MenuLateral';
 import { ModalDetalhesCliente } from '../components/ModalDetalhesCliente';
+import {
+  obterClientesEmCache,
+  obterProdutosEmCache,
+  salvarClientesEmCache,
+  salvarProdutosEmCache,
+} from '../state/cacheSessao';
+import { colors } from '../../theme/colors';
 
 import { GerenciarAtendimentosUseCase } from '../../domain/usecases/GerenciarAtendimentosUseCase';
 import { AdicionarProdutoClienteUseCase } from '../../domain/usecases/AdicionarProdutoClienteUseCase';
@@ -42,15 +55,27 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   aoIrParaPurrinha,
   aoSair,
 }) => {
-  const [clientesAtivos, setClientesAtivos] = useState<Cliente[]>([]);
+  const [clientesAtivos, setClientesAtivos] = useState<Cliente[]>(
+    () => obterClientesEmCache() ?? []
+  );
+  const [carregandoInicial, setCarregandoInicial] = useState(
+    () => obterClientesEmCache() === null
+  );
   const [clienteSelecionado, setClienteSelecionado] = useState<Cliente | null>(null);
   const [modalDetalhesVisivel, setModalDetalhesVisivel] = useState(false);
 
   const [modalNovoClienteVisivel, setModalNovoClienteVisivel] = useState(false);
   const [nomeNovoCliente, setNomeNovoCliente] = useState('');
 
-  const [produtosFiltrados, setProdutosFiltrados] = useState<Produto[]>([]);
-  const [rotuloBotaoPurrinha, setRotuloBotaoPurrinha] = useState('🎲 Purrinha');
+  const [produtosFiltrados, setProdutosFiltrados] = useState<Produto[]>(
+    () => obterProdutosEmCache() ?? []
+  );
+  const [rotuloBotaoPurrinha, setRotuloBotaoPurrinha] = useState(() => {
+    const combosCache = (obterProdutosEmCache() ?? []).filter((p) => p.temPromocaoAtiva());
+    return combosCache.length === 1
+      ? `🎲 Purrinha (+${combosCache[0].getQtdPromocao()})`
+      : '🎲 Purrinha';
+  });
 
   const [modalPurrinhaVisivel, setModalPurrinhaVisivel] = useState(false);
   const [clientePerdedorPurrinha, setClientePerdedorPurrinha] = useState<Cliente | null>(null);
@@ -58,9 +83,13 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
   const [clienteRecemPago, setClienteRecemPago] = useState<Cliente | null>(null);
   const [processando, setProcessando] = useState(false);
+  const [atualizando, setAtualizando] = useState(false);
+  const [menuVisivel, setMenuVisivel] = useState(false);
 
   const timerDesfazerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clienteRecemPagoRef = useRef<Cliente | null>(null);
+  const clienteSelecionadoIdRef = useRef<number | null>(null);
+  const modalDetalhesVisivelRef = useRef(false);
   const montadoRef = useRef(true);
 
   const atualizarClienteRecemPago = (cliente: Cliente | null) => {
@@ -91,28 +120,37 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     }
   }, [finalizarContaUC]);
 
+  const aplicarProdutosCarregados = useCallback((todosProdutos: Produto[]) => {
+    salvarProdutosEmCache(todosProdutos);
+    const combos = todosProdutos.filter((p) => p.temPromocaoAtiva());
+    if (combos.length === 1) {
+      setRotuloBotaoPurrinha(`🎲 Purrinha (+${combos[0].getQtdPromocao()})`);
+    } else {
+      setRotuloBotaoPurrinha('🎲 Purrinha');
+    }
+  }, []);
+
   const carregarDadosIniciais = useCallback(async () => {
     try {
-      const [lista, combos] = await Promise.all([
+      const [lista, todosProdutos] = await Promise.all([
         gerenciarAtendimentosUC.listarClientesAtivos(),
-        adicionarProdutoUC.listarOpcoesPurrinha(),
+        controlarCardapioUC.listarCardapio(),
       ]);
 
       if (!montadoRef.current) return;
 
+      salvarClientesEmCache(lista);
       setClientesAtivos(lista);
-      if (combos.length === 1) {
-        setRotuloBotaoPurrinha(`🎲 Purrinha (+${combos[0].getQtdPromocao()})`);
-      } else {
-        setRotuloBotaoPurrinha('🎲 Purrinha');
-      }
+      aplicarProdutosCarregados(todosProdutos);
+      setCarregandoInicial(false);
     } catch (erro: unknown) {
       const msg = erro instanceof Error ? erro.message : 'Falha ao carregar atendimentos.';
       if (montadoRef.current) {
+        setCarregandoInicial(false);
         Alert.alert('Erro', msg);
       }
     }
-  }, [gerenciarAtendimentosUC, adicionarProdutoUC]);
+  }, [gerenciarAtendimentosUC, controlarCardapioUC, aplicarProdutosCarregados]);
 
   useEffect(() => {
     let ativo = true;
@@ -120,38 +158,81 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
     const carregar = async () => {
       try {
-        const [lista, combos] = await Promise.all([
+        const [lista, todosProdutos] = await Promise.all([
           gerenciarAtendimentosUC.listarClientesAtivos(),
-          adicionarProdutoUC.listarOpcoesPurrinha(),
+          controlarCardapioUC.listarCardapio(),
         ]);
 
         if (!ativo) return;
 
+        salvarClientesEmCache(lista);
         setClientesAtivos(lista);
-        if (combos.length === 1) {
-          setRotuloBotaoPurrinha(`🎲 Purrinha (+${combos[0].getQtdPromocao()})`);
-        } else {
-          setRotuloBotaoPurrinha('🎲 Purrinha');
-        }
+        aplicarProdutosCarregados(todosProdutos);
       } catch (erro: unknown) {
         const msg = erro instanceof Error ? erro.message : 'Falha ao carregar atendimentos.';
         if (ativo) {
           Alert.alert('Erro', msg);
+        }
+      } finally {
+        if (ativo) {
+          setCarregandoInicial(false);
         }
       }
     };
 
     void carregar();
 
+    const appStateSubscription = AppState.addEventListener('change', (estado) => {
+      if (estado !== 'active' || !ativo) return;
+      void carregar();
+      if (modalDetalhesVisivelRef.current && clienteSelecionadoIdRef.current !== null) {
+        const idSelecionado = clienteSelecionadoIdRef.current;
+        void gerenciarAtendimentosUC
+          .visualizarDetalhesConsumo(idSelecionado)
+          .then((atualizado) => {
+            if (ativo) {
+              setClienteSelecionado(atualizado);
+            }
+          })
+          .catch(() => {
+            if (ativo) {
+              setModalDetalhesVisivel(false);
+              setClienteSelecionado(null);
+            }
+          });
+      }
+    });
+
     return () => {
       ativo = false;
       montadoRef.current = false;
+      appStateSubscription.remove();
       if (timerDesfazerRef.current) {
         clearTimeout(timerDesfazerRef.current);
         timerDesfazerRef.current = null;
       }
     };
-  }, [gerenciarAtendimentosUC, adicionarProdutoUC]);
+  }, [gerenciarAtendimentosUC, controlarCardapioUC, aplicarProdutosCarregados]);
+
+  useEffect(() => {
+    clienteSelecionadoIdRef.current = clienteSelecionado?.getId() ?? null;
+  }, [clienteSelecionado]);
+
+  useEffect(() => {
+    modalDetalhesVisivelRef.current = modalDetalhesVisivel;
+  }, [modalDetalhesVisivel]);
+
+  const handleAtualizar = async () => {
+    if (atualizando) return;
+    setAtualizando(true);
+    try {
+      await carregarDadosIniciais();
+    } finally {
+      if (montadoRef.current) {
+        setAtualizando(false);
+      }
+    }
+  };
 
   const atualizarClienteSelecionado = async (clienteId: number) => {
     const atualizado = await gerenciarAtendimentosUC.visualizarDetalhesConsumo(clienteId);
@@ -211,10 +292,15 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     if (processando) return;
     setProcessando(true);
     try {
-      await gerenciarAtendimentosUC.abrirAtendimento(nomeNovoCliente);
+      const novoCliente = await gerenciarAtendimentosUC.abrirAtendimento(nomeNovoCliente);
       setNomeNovoCliente('');
       setModalNovoClienteVisivel(false);
-      await carregarDadosIniciais();
+      setClientesAtivos((prev) => {
+        const atualizada = [...prev, novoCliente];
+        salvarClientesEmCache(atualizada);
+        return atualizada;
+      });
+      void carregarDadosIniciais();
     } catch (erro: unknown) {
       const msg = erro instanceof Error ? erro.message : 'Não foi possível abrir o atendimento.';
       Alert.alert('Atenção', msg);
@@ -225,21 +311,46 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
   const handleClicarNoCard = async (cliente: Cliente) => {
     if (processando) return;
+    setClienteSelecionado(cliente);
+    const produtosCache = obterProdutosEmCache();
+    if (produtosCache) {
+      setProdutosFiltrados(produtosCache);
+    }
+    setModalDetalhesVisivel(true);
+
     try {
       await atualizarClienteSelecionado(cliente.getId());
-      setModalDetalhesVisivel(true);
     } catch (erro: unknown) {
-      const msg = erro instanceof Error ? erro.message : 'Erro ao abrir comanda.';
-      Alert.alert('Erro', msg);
+      const msg = erro instanceof Error ? erro.message : 'Erro ao atualizar comanda.';
+      if (montadoRef.current) {
+        Alert.alert('Erro', msg);
+      }
     }
   };
 
   const handleBuscarProduto = async (termo: string) => {
+    const termoLimpo = termo.trim().toLowerCase();
+    const produtosCache = obterProdutosEmCache();
+
+    if (produtosCache) {
+      const filtrados =
+        termoLimpo.length === 0
+          ? produtosCache
+          : produtosCache.filter((p) => p.getNome().toLowerCase().includes(termoLimpo));
+      setProdutosFiltrados(filtrados);
+
+      if (termoLimpo.length > 0) {
+        return;
+      }
+    }
+
     try {
       const lista = await controlarCardapioUC.buscarProdutosPorNome(termo);
-      if (montadoRef.current) {
-        setProdutosFiltrados(lista);
+      if (!montadoRef.current) return;
+      if (termoLimpo.length === 0) {
+        aplicarProdutosCarregados(lista);
       }
+      setProdutosFiltrados(lista);
     } catch (erro: unknown) {
       const msg = erro instanceof Error ? erro.message : 'Erro ao buscar produtos.';
       Alert.alert('Erro', msg);
@@ -379,7 +490,10 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   const handlePerderPurrinha = async (cliente: Cliente) => {
     if (processando) return;
     try {
-      const combosDisponiveis = await adicionarProdutoUC.listarOpcoesPurrinha();
+      const produtosCache = obterProdutosEmCache();
+      const combosDisponiveis = produtosCache
+        ? produtosCache.filter((p) => p.temPromocaoAtiva())
+        : await adicionarProdutoUC.listarOpcoesPurrinha();
 
       if (combosDisponiveis.length === 0) {
         Alert.alert(
@@ -426,7 +540,12 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       const pedidoId = cliente.getPedido().getId();
       await finalizarContaUC.concluirPagamento(pedidoId);
       atualizarClienteRecemPago(cliente);
-      await carregarDadosIniciais();
+      setClientesAtivos((prev) => {
+        const atualizada = prev.filter((c) => c.getPedido().getId() !== pedidoId);
+        salvarClientesEmCache(atualizada);
+        return atualizada;
+      });
+      void carregarDadosIniciais();
 
       timerDesfazerRef.current = setTimeout(() => {
         void (async () => {
@@ -476,56 +595,127 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     }
   };
 
+  const handleNavegarPeloMenu = (destino: TelaApp) => {
+    if (destino === 'CARDAPIO') {
+      void handleNavegarParaCardapio();
+    } else if (destino === 'PURRINHA') {
+      void handleNavegarParaPurrinha();
+    }
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.barraSuperior}>
-        <Text style={styles.tituloApp}>COMANDAS</Text>
+        <View style={styles.grupoEsquerdaTopo}>
+          <TouchableOpacity
+            style={styles.botaoIconeTopo}
+            disabled={processando}
+            onPress={() => setMenuVisivel(true)}
+            accessibilityLabel="Abrir menu"
+            hitSlop={6}
+          >
+            <MaterialCommunityIcons name="menu" size={26} color={colors.onPrimary} />
+          </TouchableOpacity>
+          <Text style={styles.tituloApp}>Amarelo</Text>
+        </View>
+
         <View style={styles.botoesTopo}>
           <TouchableOpacity
-            style={styles.botaoPurrinhaTopo}
+            style={styles.botaoIconeTopo}
             disabled={processando}
             onPress={() => {
               void handleNavegarParaPurrinha();
             }}
+            accessibilityLabel="Abrir Placar da Purrinha"
+            hitSlop={4}
           >
-            <Text style={styles.textoBotaoPurrinhaTopo}>🎲 PURRINHA</Text>
+            <MaterialCommunityIcons
+              name="dice-multiple-outline"
+              size={24}
+              color={colors.onPrimary}
+            />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.botaoCardapio}
+            style={styles.botaoIconeTopo}
             disabled={processando}
             onPress={() => {
               void handleNavegarParaCardapio();
             }}
+            accessibilityLabel="Abrir Cardápio e Estoque"
+            hitSlop={4}
           >
-            <Text style={styles.textoBotaoCardapio}>📋 CARDÁPIO</Text>
+            <MaterialCommunityIcons
+              name="clipboard-list-outline"
+              size={24}
+              color={colors.onPrimary}
+            />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.botaoSair}
-            disabled={processando}
-            onPress={handleConfirmarLogout}
-            accessibilityLabel="Sair da conta"
+            style={styles.botaoIconeTopo}
+            disabled={processando || atualizando}
+            onPress={() => {
+              void handleAtualizar();
+            }}
+            accessibilityLabel="Atualizar comandas"
+            hitSlop={4}
           >
-            <Text style={styles.textoBotaoSair}>SAIR</Text>
+            <MaterialCommunityIcons name="refresh" size={24} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {clientesAtivos.length === 0 ? (
-        <View style={styles.estadoVazio}>
+      <MenuLateral
+        visivel={menuVisivel}
+        telaAtual="PRINCIPAL"
+        desabilitado={processando}
+        aoFechar={() => setMenuVisivel(false)}
+        aoNavegar={handleNavegarPeloMenu}
+        aoSair={handleConfirmarLogout}
+      />
+
+      {carregandoInicial && clientesAtivos.length === 0 ? (
+        <View style={styles.estadoCarregando}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.textoCarregando}>Carregando comandas...</Text>
+        </View>
+      ) : clientesAtivos.length === 0 ? (
+        <ScrollView
+          contentContainerStyle={styles.estadoVazio}
+          refreshControl={
+            <RefreshControl
+              refreshing={atualizando}
+              onRefresh={() => {
+                void handleAtualizar();
+              }}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+            />
+          }
+        >
           <Text style={styles.iconeVazio}>🍻</Text>
           <Text style={styles.tituloVazio}>Nenhum cliente no momento</Text>
           <Text style={styles.subtituloVazio}>
-            Toque no botão &quot;+&quot; abaixo para iniciar o primeiro atendimento na rua.
+            Toque no botão &quot;+&quot; abaixo para iniciar o primeiro atendimento na rua ou puxe para atualizar.
           </Text>
-        </View>
+        </ScrollView>
       ) : (
         <FlatList
           data={clientesAtivos}
           keyExtractor={(item) => String(item.getId())}
           numColumns={2}
           contentContainerStyle={styles.listaCards}
+          refreshControl={
+            <RefreshControl
+              refreshing={atualizando}
+              onRefresh={() => {
+                void handleAtualizar();
+              }}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+            />
+          }
           renderItem={({ item }) => (
             <CardCliente
               cliente={item}
@@ -580,6 +770,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
             <TextInput
               style={styles.inputNomeCliente}
               placeholder="Nome do cliente (ex: João, Mesa Calçada)"
+              placeholderTextColor={colors.textSecondary}
               value={nomeNovoCliente}
               onChangeText={setNomeNovoCliente}
               autoFocus={true}
@@ -735,73 +926,59 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.background,
   },
   barraSuperior: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
-    elevation: 2,
+    borderBottomColor: colors.border,
+    elevation: 3,
+  },
+  grupoEsquerdaTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   tituloApp: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#212121',
+    fontSize: 21,
+    fontWeight: '800',
+    color: colors.onPrimary,
+    letterSpacing: 0.3,
   },
   botoesTopo: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    gap: 4,
   },
-  botaoPurrinhaTopo: {
-    backgroundColor: '#FFF3E0',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#FFB74D',
-  },
-  textoBotaoPurrinhaTopo: {
-    color: '#E65100',
-    fontWeight: 'bold',
-    fontSize: 12,
-  },
-  botaoCardapio: {
-    backgroundColor: '#E8F5E9',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#2E7D32',
-  },
-  textoBotaoCardapio: {
-    color: '#2E7D32',
-    fontWeight: 'bold',
-    fontSize: 12,
-  },
-  botaoSair: {
-    backgroundColor: '#FFEBEE',
-    paddingHorizontal: 9,
-    paddingVertical: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#EF9A9A',
-  },
-  textoBotaoSair: {
-    color: '#C62828',
-    fontWeight: 'bold',
-    fontSize: 11,
+  botaoIconeTopo: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   listaCards: {
     padding: 8,
     paddingBottom: 100,
   },
-  estadoVazio: {
+  estadoCarregando: {
     flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  textoCarregando: {
+    marginTop: 12,
+    fontSize: 15,
+    color: colors.textSecondary,
+  },
+  estadoVazio: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 32,
@@ -813,12 +990,12 @@ const styles = StyleSheet.create({
   tituloVazio: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#424242',
+    color: colors.textPrimary,
     marginBottom: 8,
   },
   subtituloVazio: {
     fontSize: 14,
-    color: '#757575',
+    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
   },
@@ -829,13 +1006,15 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#2E7D32',
+    backgroundColor: colors.primary,
+    borderWidth: 1,
+    borderColor: colors.border,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
   },
   iconeMais: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 32,
     fontWeight: 'bold',
     marginTop: -2,
@@ -845,7 +1024,7 @@ const styles = StyleSheet.create({
     bottom: 96,
     left: 16,
     right: 16,
-    backgroundColor: '#323232',
+    backgroundColor: colors.toastBackground,
     borderRadius: 8,
     paddingVertical: 12,
     paddingHorizontal: 16,
@@ -855,7 +1034,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   textoDesfazer: {
-    color: '#FFFFFF',
+    color: colors.onDark,
     fontSize: 14,
     flex: 1,
     marginRight: 12,
@@ -865,42 +1044,44 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   textoBotaoDesfazer: {
-    color: '#81C784',
+    color: colors.primary,
     fontWeight: 'bold',
     fontSize: 14,
   },
   fundoModalNovo: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: colors.overlay,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
   caixaModalNovo: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 12,
     padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
     elevation: 5,
   },
   tituloModalNovo: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#212121',
+    color: colors.textPrimary,
     marginBottom: 8,
   },
   subtituloModalPurrinha: {
     fontSize: 14,
-    color: '#616161',
+    color: colors.textSecondary,
     marginBottom: 14,
   },
   botaoOpcaoCombo: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#FFF8E1',
+    backgroundColor: colors.primarySoft,
     borderWidth: 1,
-    borderColor: '#FFB74D',
+    borderColor: colors.primary,
     borderRadius: 10,
     padding: 12,
     marginBottom: 8,
@@ -912,12 +1093,12 @@ const styles = StyleSheet.create({
   nomeOpcaoCombo: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#E65100',
+    color: colors.onPrimary,
   },
   detalheOpcaoCombo: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#2E7D32',
+    color: colors.textSecondary,
     marginTop: 3,
   },
   badgeEstoqueCombo: {
@@ -930,16 +1111,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeEstoqueOk: {
-    backgroundColor: '#E8F5E9',
-    borderColor: '#2E7D32',
+    backgroundColor: colors.successSoft,
+    borderColor: colors.success,
   },
   badgeEstoqueBaixo: {
-    backgroundColor: '#FFF3E0',
-    borderColor: '#FB8C00',
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warning,
   },
   badgeEstoqueZero: {
-    backgroundColor: '#FFEBEE',
-    borderColor: '#D32F2F',
+    backgroundColor: colors.dangerSoft,
+    borderColor: colors.danger,
   },
   numeroEstoqueCombo: {
     fontSize: 22,
@@ -951,21 +1132,23 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   textoEstoqueOk: {
-    color: '#1B5E20',
+    color: colors.success,
   },
   textoEstoqueBaixo: {
-    color: '#E65100',
+    color: colors.warning,
   },
   textoEstoqueZero: {
-    color: '#C62828',
+    color: colors.danger,
   },
   inputNomeCliente: {
     borderWidth: 1,
-    borderColor: '#BDBDBD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     height: 46,
     fontSize: 16,
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
     marginBottom: 20,
     marginTop: 8,
   },
@@ -980,20 +1163,20 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   botaoCancelar: {
-    backgroundColor: '#EEEEEE',
+    backgroundColor: colors.surfaceMuted,
   },
   textoBotaoCancelar: {
-    color: '#424242',
+    color: colors.textPrimary,
     fontWeight: 'bold',
   },
   botaoSalvar: {
-    backgroundColor: '#2E7D32',
+    backgroundColor: colors.primary,
   },
   botaoDesabilitado: {
     opacity: 0.5,
   },
   textoBotaoSalvar: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontWeight: 'bold',
   },
 });

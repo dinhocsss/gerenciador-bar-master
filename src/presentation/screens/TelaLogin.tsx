@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import { fazerLogin, traduzirErroAuth } from '../../data/supabase/authService';
 import { lerConfiguracaoSupabase } from '../../data/supabase/supabaseClient';
+import { LogoAmarelo } from '../components/LogoAmarelo';
+import { colors } from '../../theme/colors';
 
 interface TelaLoginProps {
   avisoSessao?: string | null;
@@ -68,8 +70,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.card}>
-          <Text style={styles.icone}>🍻</Text>
-          <Text style={styles.titulo}>GERENCIADOR DE BAR</Text>
+          <LogoAmarelo tamanho={172} />
           <Text style={styles.subtitulo}>
             Faça login para acessar as comandas, o estoque e o placar da Purrinha.
           </Text>
@@ -90,7 +91,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           <TextInput
             style={styles.input}
             placeholder="dono@bar.com"
-            placeholderTextColor="#9E9E9E"
+            placeholderTextColor={colors.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="email"
@@ -109,7 +110,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
             <TextInput
               style={styles.inputSenha}
               placeholder="Digite sua senha"
-              placeholderTextColor="#9E9E9E"
+              placeholderTextColor={colors.textSecondary}
               secureTextEntry={!mostrarSenha}
               autoCapitalize="none"
               autoCorrect={false}
@@ -143,7 +144,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
             }}
           >
             {carregando ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.onPrimary} />
             ) : (
               <Text style={styles.textoBotaoEntrar}>ENTRAR</Text>
             )}
@@ -161,7 +162,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.background,
   },
   scrollConteudo: {
     flexGrow: 1,
@@ -169,57 +170,45 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
     padding: 24,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
-    elevation: 3,
-  },
-  icone: {
-    fontSize: 44,
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  titulo: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#2E7D32',
-    textAlign: 'center',
-    letterSpacing: 0.5,
+    borderColor: colors.border,
+    elevation: 2,
   },
   subtitulo: {
     fontSize: 13,
-    color: '#616161',
+    color: colors.textSecondary,
     textAlign: 'center',
-    marginTop: 6,
+    marginTop: 4,
     marginBottom: 20,
     lineHeight: 19,
   },
   caixaAvisoSessao: {
-    backgroundColor: '#FFF3E0',
+    backgroundColor: colors.warningSoft,
     borderWidth: 1,
-    borderColor: '#FFB74D',
+    borderColor: colors.warningBorder,
     borderRadius: 8,
     padding: 10,
     marginBottom: 14,
   },
   textoAvisoSessao: {
-    color: '#E65100',
+    color: colors.warning,
     fontSize: 13,
     fontWeight: '600',
     textAlign: 'center',
   },
   caixaAvisoErro: {
-    backgroundColor: '#FFEBEE',
+    backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: '#EF9A9A',
+    borderColor: colors.dangerBorder,
     borderRadius: 8,
     padding: 10,
     marginBottom: 14,
   },
   textoAvisoErro: {
-    color: '#C62828',
+    color: colors.danger,
     fontSize: 13,
     fontWeight: '600',
     textAlign: 'center',
@@ -227,27 +216,27 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#424242',
+    color: colors.textPrimary,
     marginBottom: 6,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#BDBDBD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     height: 48,
     fontSize: 16,
-    color: '#212121',
+    color: colors.textPrimary,
     marginBottom: 14,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.surface,
   },
   containerSenha: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#BDBDBD',
+    borderColor: colors.border,
     borderRadius: 8,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.surface,
     marginBottom: 18,
   },
   inputSenha: {
@@ -255,7 +244,7 @@ const styles = StyleSheet.create({
     height: 48,
     paddingHorizontal: 12,
     fontSize: 16,
-    color: '#212121',
+    color: colors.textPrimary,
   },
   botaoOlho: {
     paddingHorizontal: 12,
@@ -264,10 +253,10 @@ const styles = StyleSheet.create({
   textoBotaoOlho: {
     fontSize: 11,
     fontWeight: 'bold',
-    color: '#2E7D32',
+    color: colors.textSecondary,
   },
   botaoEntrar: {
-    backgroundColor: '#2E7D32',
+    backgroundColor: colors.primary,
     height: 50,
     borderRadius: 8,
     alignItems: 'center',
@@ -277,15 +266,15 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   textoBotaoEntrar: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: 'bold',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   rodapeInfo: {
     marginTop: 16,
     fontSize: 12,
-    color: '#757575',
+    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 17,
   },
