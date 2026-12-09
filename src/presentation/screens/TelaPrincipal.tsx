@@ -30,6 +30,7 @@ interface TelaPrincipalProps {
   controlarCardapioUC: ControlarCardapioEstoqueUseCase;
   aoIrParaCardapio: () => void;
   aoIrParaPurrinha: () => void;
+  aoSair: () => Promise<void>;
 }
 
 export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
@@ -39,6 +40,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   controlarCardapioUC,
   aoIrParaCardapio,
   aoIrParaPurrinha,
+  aoSair,
 }) => {
   const [clientesAtivos, setClientesAtivos] = useState<Cliente[]>([]);
   const [clienteSelecionado, setClienteSelecionado] = useState<Cliente | null>(null);
@@ -178,6 +180,31 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     } finally {
       if (montadoRef.current) setProcessando(false);
     }
+  };
+
+  const handleConfirmarLogout = () => {
+    if (processando) return;
+    Alert.alert('Sair da Conta', 'Deseja encerrar sua sessão neste aparelho?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Sair',
+        style: 'destructive',
+        onPress: async () => {
+          setProcessando(true);
+          try {
+            await finalizarPendenciaImediatamente();
+            await aoSair();
+          } catch (erro: unknown) {
+            const msg = erro instanceof Error ? erro.message : 'Falha ao encerrar sessão.';
+            if (montadoRef.current) {
+              Alert.alert('Erro', msg);
+            }
+          } finally {
+            if (montadoRef.current) setProcessando(false);
+          }
+        },
+      },
+    ]);
   };
 
   const handleCriarCliente = async () => {
@@ -473,6 +500,15 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
           >
             <Text style={styles.textoBotaoCardapio}>📋 CARDÁPIO</Text>
           </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.botaoSair}
+            disabled={processando}
+            onPress={handleConfirmarLogout}
+            accessibilityLabel="Sair da conta"
+          >
+            <Text style={styles.textoBotaoSair}>SAIR</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -746,6 +782,19 @@ const styles = StyleSheet.create({
     color: '#2E7D32',
     fontWeight: 'bold',
     fontSize: 12,
+  },
+  botaoSair: {
+    backgroundColor: '#FFEBEE',
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#EF9A9A',
+  },
+  textoBotaoSair: {
+    color: '#C62828',
+    fontWeight: 'bold',
+    fontSize: 11,
   },
   listaCards: {
     padding: 8,
