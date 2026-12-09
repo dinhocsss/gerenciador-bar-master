@@ -256,8 +256,4 @@ npx expo start --tunnel
 | :---: | :---: |
 | ![Seleção de Produtos e Estoque](./docs/screenshots/03-selecao-produtos-estoque.png) | ![Placar da Purrinha](./docs/screenshots/04-placar-purrinha.png) |
 
-> **Para preencher as capturas acima:** salve 4 prints do aplicativo no celular dentro da pasta `docs/screenshots/` com os nomes exatos:
-> 1. `01-comandas-pagar-depois.png` — Lista principal com cards abertos, saldo restante e etiqueta `PAGAR DEPOIS` / dias em atraso.
-> 2. `02-detalhes-comanda-parcial.png` — Modal de detalhes mostrando itens, bloco da Purrinha, histórico de pagamento parcial e ação `PAGAR DEPOIS`.
-> 3. `03-selecao-produtos-estoque.png` — Tela de `+ PRODUTO` exibindo os badges grandes de estoque (verde, laranja e vermelho/esgotado).
-> 4. `04-placar-purrinha.png` — Placar da Purrinha com ranking de derrotas e status `CONTA ABERTA` / `CONTA FECHADA`.
+
