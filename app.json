@@ -10,6 +10,9 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.amarelo.bar",
+      "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#FAF7F0",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -30,7 +33,15 @@
           "resizeMode": "contain",
           "backgroundColor": "#FAF7F0"
         }
-      ]
-    ]
+      ],
+      "expo-font",
+      "expo-status-bar"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "878e9cca-cf8c-4cce-869b-a3b1e031d5e9"
+      }
+    },
+    "owner": "dinhocsss-team"
   }
 }

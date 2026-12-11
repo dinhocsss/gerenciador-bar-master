@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fazerLogin, traduzirErroAuth } from '../../data/supabase/authService';
 import { lerConfiguracaoSupabase } from '../../data/supabase/supabaseClient';
 import { LogoAmarelo } from '../components/LogoAmarelo';
@@ -31,6 +32,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [erroLogin, setErroLogin] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const senhaInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const handleEntrar = async () => {
     if (carregando) return;
@@ -63,11 +66,17 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : insets.top}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollConteudo}
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollConteudo,
+          { paddingBottom: Math.max(insets.bottom, 24) },
+        ]}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         <View style={styles.card}>
           <LogoAmarelo tamanho={172} />
@@ -103,11 +112,16 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
               if (erroLogin) setErroLogin(null);
             }}
             returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => {
+              senhaInputRef.current?.focus();
+            }}
           />
 
           <Text style={styles.label}>Senha</Text>
           <View style={styles.containerSenha}>
             <TextInput
+              ref={senhaInputRef}
               style={styles.inputSenha}
               placeholder="Digite sua senha"
               placeholderTextColor={colors.textSecondary}
@@ -163,6 +177,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  scroll: {
+    flex: 1,
   },
   scrollConteudo: {
     flexGrow: 1,

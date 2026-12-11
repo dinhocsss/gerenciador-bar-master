@@ -10,8 +10,8 @@ import {
   TextInput,
   Alert,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Cliente } from '../../domain/entities/Cliente';
 import { ItemPedido } from '../../domain/entities/ItemPedido';
 import { PagamentoParcial } from '../../domain/entities/PagamentoParcial';
@@ -64,6 +64,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
   const [quantidade, setQuantidade] = useState(1);
   const [valorParcialTexto, setValorParcialTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const insets = useSafeAreaInsets();
 
   if (!cliente) return null;
 
@@ -290,15 +291,24 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
       visible={visivel}
       animationType="slide"
       transparent={true}
+      statusBarTranslucent={true}
       onRequestClose={() => {
         if (!enviando) aoFecharModal();
       }}
     >
-      <KeyboardAvoidingView
-        style={styles.fundoEscuro}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <View style={styles.containerModal}>
+      <KeyboardAvoidingView style={styles.fundoEscuro} behavior="padding">
+        <View
+          style={[
+            styles.containerModal,
+            modoModal === 'PARCIAL'
+              ? styles.containerModalParcial
+              : styles.containerModalCheio,
+            {
+              marginTop: insets.top + (modoModal === 'DETALHES' ? 44 : 20),
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+        >
           <View style={styles.cabecalho}>
             <View style={styles.cabecalhoInfo}>
               <Text style={styles.tituloCliente} numberOfLines={1}>
@@ -557,8 +567,13 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
           )}
 
           {modoModal === 'PARCIAL' && (
-            <View style={styles.conteudo}>
-              <View style={styles.containerParcial}>
+            <View style={styles.conteudoParcial}>
+              <ScrollView
+                style={styles.scrollParcialView}
+                contentContainerStyle={styles.scrollParcial}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
                 <Text style={styles.subtituloSecao}>Registrar Pagamento Parcial</Text>
                 <View style={styles.cardSaldoAtual}>
                   <Text style={styles.labelSaldoAtual}>Saldo restante atual</Text>
@@ -569,6 +584,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                 <TextInput
                   style={styles.inputParcial}
                   placeholder="Ex: 20,00"
+                  placeholderTextColor={colors.textSecondary}
                   keyboardType="decimal-pad"
                   value={valorParcialTexto}
                   onChangeText={setValorParcialTexto}
@@ -586,7 +602,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                       : `Ficará restando: ${formatarMoeda(saldoAposParcial)}`}
                   </Text>
                 )}
-              </View>
+              </ScrollView>
 
               <View style={styles.botoesAcao}>
                 <TouchableOpacity
@@ -633,6 +649,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
               </View>
 
               <FlatList
+                style={styles.listaBusca}
                 data={produtosCardapio}
                 keyExtractor={(prod) => String(prod.getId())}
                 keyboardShouldPersistTaps="handled"
@@ -748,7 +765,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                   disabled={!produtoSelecionado || enviando}
                   onPress={handleConfirmarAdicao}
                 >
-                  <Text style={styles.textoBotaoConfirmarParcial}>
+                  <Text style={styles.textoBotaoConfirmar}>
                     {enviando ? 'SALVANDO...' : 'CONFIRMAR'}
                   </Text>
                 </TouchableOpacity>
@@ -771,9 +788,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
-    minHeight: '78%',
-    maxHeight: '92%',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+  },
+  containerModalCheio: {
+    flex: 1,
+  },
+  containerModalParcial: {
+    flexShrink: 1,
+    maxHeight: '90%',
   },
   cabecalho: {
     flexDirection: 'row',
@@ -1122,7 +1145,17 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 12,
   },
-  containerParcial: {
+  conteudoParcial: {
+    flexShrink: 1,
+  },
+  scrollParcialView: {
+    flexGrow: 0,
+  },
+  scrollParcial: {
+    flexGrow: 1,
+    paddingBottom: 14,
+  },
+  listaBusca: {
     flex: 1,
   },
   cardSaldoAtual: {

@@ -13,8 +13,8 @@ import {
   TextInput,
   Alert,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Cliente } from '../../domain/entities/Cliente';
 import { Produto } from '../../domain/entities/Produto';
@@ -85,6 +85,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   const [processando, setProcessando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [menuVisivel, setMenuVisivel] = useState(false);
+  const insets = useSafeAreaInsets();
 
   const timerDesfazerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clienteRecemPagoRef = useRef<Cliente | null>(null);
@@ -757,55 +758,66 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         visible={modalNovoClienteVisivel}
         transparent={true}
         animationType="fade"
+        statusBarTranslucent={true}
         onRequestClose={() => {
           if (!processando) setModalNovoClienteVisivel(false);
         }}
       >
-        <KeyboardAvoidingView
-          style={styles.fundoModalNovo}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <View style={styles.caixaModalNovo}>
-            <Text style={styles.tituloModalNovo}>Novo Atendimento</Text>
-            <TextInput
-              style={styles.inputNomeCliente}
-              placeholder="Nome do cliente (ex: João, Mesa Calçada)"
-              placeholderTextColor={colors.textSecondary}
-              value={nomeNovoCliente}
-              onChangeText={setNomeNovoCliente}
-              autoFocus={true}
-              returnKeyType="done"
-              onSubmitEditing={() => {
-                void handleCriarCliente();
-              }}
-            />
-            <View style={styles.botoesModalNovo}>
-              <TouchableOpacity
-                style={[styles.botaoModal, styles.botaoCancelar]}
-                disabled={processando}
-                onPress={() => {
-                  setNomeNovoCliente('');
-                  setModalNovoClienteVisivel(false);
+        <KeyboardAvoidingView style={styles.fundoModalTeclado} behavior="padding">
+          <ScrollView
+            style={styles.scrollModal}
+            contentContainerStyle={[
+              styles.scrollModalNovo,
+              {
+                paddingTop: insets.top + 20,
+                paddingBottom: Math.max(insets.bottom, 20),
+              },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.caixaModalNovo}>
+              <Text style={styles.tituloModalNovo}>Novo Atendimento</Text>
+              <TextInput
+                style={styles.inputNomeCliente}
+                placeholder="Nome do cliente (ex: João, Mesa Calçada)"
+                placeholderTextColor={colors.textSecondary}
+                value={nomeNovoCliente}
+                onChangeText={setNomeNovoCliente}
+                autoFocus={true}
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleCriarCliente();
                 }}
-              >
-                <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
-              </TouchableOpacity>
+              />
+              <View style={styles.botoesModalNovo}>
+                <TouchableOpacity
+                  style={[styles.botaoModal, styles.botaoCancelar]}
+                  disabled={processando}
+                  onPress={() => {
+                    setNomeNovoCliente('');
+                    setModalNovoClienteVisivel(false);
+                  }}
+                >
+                  <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[
-                  styles.botaoModal,
-                  styles.botaoSalvar,
-                  processando && styles.botaoDesabilitado,
-                ]}
-                disabled={processando}
-                onPress={handleCriarCliente}
-              >
-                <Text style={styles.textoBotaoSalvar}>
-                  {processando ? 'ABRINDO...' : 'ABRIR CONTA'}
-                </Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.botaoModal,
+                    styles.botaoSalvar,
+                    processando && styles.botaoDesabilitado,
+                  ]}
+                  disabled={processando}
+                  onPress={handleCriarCliente}
+                >
+                  <Text style={styles.textoBotaoSalvar}>
+                    {processando ? 'ABRINDO...' : 'ABRIR CONTA'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1054,6 +1066,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+  },
+  fundoModalTeclado: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+  },
+  scrollModal: {
+    flex: 1,
+  },
+  scrollModalNovo: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
   },
   caixaModalNovo: {
     width: '100%',

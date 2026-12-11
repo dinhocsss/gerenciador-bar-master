@@ -13,8 +13,8 @@ import {
   Alert,
   KeyboardAvoidingView,
   ScrollView,
-  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Produto } from '../../domain/entities/Produto';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
@@ -48,6 +48,7 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
   const [salvando, setSalvando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [menuVisivel, setMenuVisivel] = useState(false);
+  const insets = useSafeAreaInsets();
 
   const [nome, setNome] = useState('');
   const [precoTexto, setPrecoTexto] = useState('');
@@ -389,17 +390,23 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
         visible={modalVisivel}
         transparent={true}
         animationType="fade"
+        statusBarTranslucent={true}
         onRequestClose={() => {
           if (!salvando) setModalVisivel(false);
         }}
       >
-        <KeyboardAvoidingView
-          style={styles.fundoModal}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
+        <KeyboardAvoidingView style={styles.fundoModal} behavior="padding">
           <ScrollView
-            contentContainerStyle={styles.scrollModal}
+            style={styles.scrollModalView}
+            contentContainerStyle={[
+              styles.scrollModal,
+              {
+                paddingTop: insets.top + 20,
+                paddingBottom: Math.max(insets.bottom, 24),
+              },
+            ]}
             keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
             <View style={styles.caixaModal}>
               <Text style={styles.tituloModal}>
@@ -681,11 +688,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.overlay,
   },
+  scrollModalView: {
+    flex: 1,
+  },
   scrollModal: {
     flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    paddingHorizontal: 20,
   },
   caixaModal: {
     width: '100%',
