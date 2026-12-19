@@ -112,29 +112,36 @@ describe('SupabaseProdutoRepository', () => {
     await expect(repo.remover(10)).rejects.toThrow(/vinculado a uma comanda ativa/i);
   });
 
-  test('salva e atualiza produto corretamente', async () => {
+  test('salva e atualiza produto corretamente incluindo estoque_minimo', async () => {
     const { client, from } = criarSupabaseMock();
-    from
-      .mockReturnValueOnce(
-        criarQueryBuilderMock({
-          data: {
-            id: 7,
-            nome: 'Cracudinha',
-            preco: 5,
-            quantidade_estoque: 24,
-            qtd_promocao: 3,
-            preco_promocao: 12,
-          },
-        })
-      )
-      .mockReturnValueOnce(criarQueryBuilderMock({ data: null }));
+    const insertBuilder = criarQueryBuilderMock({
+      data: {
+        id: 7,
+        nome: 'Cracudinha',
+        preco: 5,
+        quantidade_estoque: 10,
+        qtd_promocao: 3,
+        preco_promocao: 12,
+        estoque_minimo: 10,
+      },
+    });
+    const updateBuilder = criarQueryBuilderMock({ data: null });
+    from.mockReturnValueOnce(insertBuilder).mockReturnValueOnce(updateBuilder);
 
     const repo = new SupabaseProdutoRepository(() => client);
-    const criado = await repo.salvar('Cracudinha', 5, 24, 3, 12);
+    const criado = await repo.salvar('Cracudinha', 5, 10, 3, 12, 10);
     expect(criado.getId()).toBe(7);
     expect(criado.temPromocaoAtiva()).toBe(true);
+    expect(criado.getEstoqueMinimo()).toBe(10);
+    expect(criado.precisaReposicao()).toBe(true);
+    expect(insertBuilder.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ estoque_minimo: 10 })
+    );
 
-    await repo.atualizar(new Produto(7, 'Cracudinha', 5.5, 30, 3, 13));
+    await repo.atualizar(new Produto(7, 'Cracudinha', 5.5, 30, 3, 13, 12));
+    expect(updateBuilder.update).toHaveBeenCalledWith(
+      expect.objectContaining({ estoque_minimo: 12 })
+    );
     expect(from).toHaveBeenCalledTimes(2);
   });
 });

@@ -9,6 +9,7 @@ interface ProdutoRow {
   quantidade_estoque: number;
   qtd_promocao: number;
   preco_promocao: number;
+  estoque_minimo?: number;
 }
 
 export class ProdutoRepository implements IProdutoRepository {
@@ -19,7 +20,8 @@ export class ProdutoRepository implements IProdutoRepository {
       row.preco,
       row.quantidade_estoque,
       row.qtd_promocao || 0,
-      row.preco_promocao || 0
+      row.preco_promocao || 0,
+      row.estoque_minimo ?? 0
     );
   }
 
@@ -28,12 +30,13 @@ export class ProdutoRepository implements IProdutoRepository {
     preco: number,
     quantidadeEstoque: number,
     qtdPromocao: number = 0,
-    precoPromocao: number = 0
+    precoPromocao: number = 0,
+    estoqueMinimo: number = 0
   ): Promise<Produto> {
     const db = await getDatabaseConnection();
     const resultado = await db.runAsync(
-      'INSERT INTO produtos (nome, preco, quantidade_estoque, qtd_promocao, preco_promocao) VALUES (?, ?, ?, ?, ?)',
-      [nome, preco, quantidadeEstoque, qtdPromocao, precoPromocao]
+      'INSERT INTO produtos (nome, preco, quantidade_estoque, qtd_promocao, preco_promocao, estoque_minimo) VALUES (?, ?, ?, ?, ?, ?)',
+      [nome, preco, quantidadeEstoque, qtdPromocao, precoPromocao, estoqueMinimo]
     );
 
     return new Produto(
@@ -42,7 +45,8 @@ export class ProdutoRepository implements IProdutoRepository {
       preco,
       quantidadeEstoque,
       qtdPromocao,
-      precoPromocao
+      precoPromocao,
+      estoqueMinimo
     );
   }
 
@@ -78,13 +82,14 @@ export class ProdutoRepository implements IProdutoRepository {
   public async atualizar(produto: Produto): Promise<void> {
     const db = await getDatabaseConnection();
     await db.runAsync(
-      'UPDATE produtos SET nome = ?, preco = ?, quantidade_estoque = ?, qtd_promocao = ?, preco_promocao = ? WHERE id = ?',
+      'UPDATE produtos SET nome = ?, preco = ?, quantidade_estoque = ?, qtd_promocao = ?, preco_promocao = ?, estoque_minimo = ? WHERE id = ?',
       [
         produto.getNome(),
         produto.getPreco(),
         produto.getQuantidadeEstoque(),
         produto.getQtdPromocao(),
         produto.getPrecoPromocao(),
+        produto.getEstoqueMinimo(),
         produto.getId(),
       ]
     );

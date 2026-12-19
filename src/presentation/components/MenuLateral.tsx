@@ -18,6 +18,7 @@ interface MenuLateralProps {
   visivel: boolean;
   telaAtual: TelaApp;
   desabilitado?: boolean;
+  qtdItensReposicao?: number;
   aoFechar: () => void;
   aoNavegar: (destino: TelaApp) => void;
   aoSair: () => void;
@@ -55,6 +56,7 @@ export const MenuLateral: React.FC<MenuLateralProps> = ({
   visivel,
   telaAtual,
   desabilitado = false,
+  qtdItensReposicao = 0,
   aoFechar,
   aoNavegar,
   aoSair,
@@ -105,9 +107,18 @@ export const MenuLateral: React.FC<MenuLateralProps> = ({
                     />
                   </View>
                   <View style={styles.textosItem}>
-                    <Text style={[styles.tituloItem, ativo && styles.tituloItemAtivo]}>
-                      {item.titulo}
-                    </Text>
+                    <View style={styles.linhaTituloItem}>
+                      <Text style={[styles.tituloItem, ativo && styles.tituloItemAtivo]}>
+                        {item.titulo}
+                      </Text>
+                      {item.destino === 'CARDAPIO' && qtdItensReposicao > 0 && (
+                        <View style={styles.badgeReposicaoMenu}>
+                          <Text style={styles.textoBadgeReposicaoMenu}>
+                            {qtdItensReposicao} repor
+                          </Text>
+                        </View>
+                      )}
+                    </View>
                     <Text style={styles.subtituloItem}>{item.subtitulo}</Text>
                   </View>
                 </TouchableOpacity>
@@ -215,6 +226,25 @@ const styles = StyleSheet.create({
   },
   textosItem: {
     flex: 1,
+  },
+  linhaTituloItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  badgeReposicaoMenu: {
+    backgroundColor: colors.warningSoft,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  textoBadgeReposicaoMenu: {
+    fontSize: 10,
+    fontWeight: 'bold',
+    color: colors.warning,
   },
   tituloItem: {
     fontSize: 15,

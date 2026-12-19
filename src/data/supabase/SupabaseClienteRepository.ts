@@ -24,7 +24,7 @@ interface PedidoAninhadoRow {
 }
 
 const SELECT_CLIENTE_COM_DETALHES =
-  'id, nome, pedido_id, pedidos!inner(id, data, status_pagamento, pendurado, data_pendurado, itens_pedido(id, pedido_id, quantidade, produtos!inner(id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao)), rodadas_purrinha(id, pedido_id, cliente_nome, produto_id, produto_nome, quantidade, valor_registrado, pago, data, estoque_baixado, produtos(id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao)), pagamentos_parciais(id, pedido_id, valor, data))';
+  'id, nome, pedido_id, pedidos!inner(id, data, status_pagamento, pendurado, data_pendurado, itens_pedido(id, pedido_id, quantidade, produtos!inner(id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao, estoque_minimo)), rodadas_purrinha(id, pedido_id, cliente_nome, produto_id, produto_nome, quantidade, valor_registrado, pago, data, estoque_baixado, produtos(id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao, estoque_minimo)), pagamentos_parciais(id, pedido_id, valor, data))';
 
 interface ClienteComPedidoRow {
   id: number | string;
@@ -40,6 +40,7 @@ interface ProdutoAninhadoRow {
   quantidade_estoque: number | string;
   qtd_promocao: number | string | null;
   preco_promocao: number | string | null;
+  estoque_minimo?: number | string | null;
 }
 
 interface ItemPedidoSupabaseRow {
@@ -106,7 +107,8 @@ export class SupabaseClienteRepository implements IClienteRepository {
       Number(row.preco),
       Number(row.quantidade_estoque),
       Number(row.qtd_promocao ?? 0),
-      Number(row.preco_promocao ?? 0)
+      Number(row.preco_promocao ?? 0),
+      Number(row.estoque_minimo ?? 0)
     );
   }
 

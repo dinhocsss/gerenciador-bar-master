@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS public.produtos (
   nome TEXT NOT NULL CHECK (char_length(trim(nome)) > 0),
   preco NUMERIC(10, 2) NOT NULL CHECK (preco >= 0),
   quantidade_estoque INTEGER NOT NULL DEFAULT 0 CHECK (quantidade_estoque >= 0),
+  estoque_minimo INTEGER NOT NULL DEFAULT 0 CONSTRAINT produtos_estoque_minimo_check CHECK (estoque_minimo >= 0),
   qtd_promocao INTEGER NOT NULL DEFAULT 0 CHECK (qtd_promocao >= 0),
   preco_promocao NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (preco_promocao >= 0),
   criado_em TIMESTAMPTZ NOT NULL DEFAULT now()

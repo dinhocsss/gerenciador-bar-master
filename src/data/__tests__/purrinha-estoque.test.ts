@@ -236,13 +236,15 @@ describe('Purrinha + Estoque (integração real SQLite)', () => {
 
     await inicializarBancoDeDados();
 
-    // Verifica preservação dos dados e upgrade para user_version = 5
+    // Verifica preservação dos dados e upgrade para user_version = 6
     const versao = mockRawDb.prepare('PRAGMA user_version').get() as { user_version: number };
-    expect(versao.user_version).toBe(5);
+    expect(versao.user_version).toBe(6);
 
     const skol = await produtoRepo.buscarPorId(1);
     expect(skol?.getNome()).toBe('Skol 300ml');
     expect(skol?.getQuantidadeEstoque()).toBe(0);
+    expect(skol?.getEstoqueMinimo()).toBe(0);
+    expect(skol?.precisaReposicao()).toBe(false);
 
     const pedro = await clienteRepo.buscarPorId(1);
     expect(pedro?.getNome()).toBe('Pedro');
@@ -255,5 +257,88 @@ describe('Purrinha + Estoque (integração real SQLite)', () => {
 
     await adicionarProdutoUC.estornarRodadaPurrinha(rodada.getId());
     expect((await produtoRepo.buscarPorId(1))?.getQuantidadeEstoque()).toBe(0);
+  });
+
+  test('migração incremental v5 -> v6 adiciona estoque_minimo com default 0 e persiste valor configurado', async () => {
+    // Simula banco existente na versão 5 (com estoque_baixado, sem estoque_minimo)
+    mockRawDb.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE produtos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL,
+        preco REAL NOT NULL,
+        quantidade_estoque INTEGER NOT NULL DEFAULT 0,
+        qtd_promocao INTEGER NOT NULL DEFAULT 0,
+        preco_promocao REAL NOT NULL DEFAULT 0
+      );
+      CREATE TABLE pedidos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        data TEXT NOT NULL,
+        status_pagamento INTEGER NOT NULL DEFAULT 0,
+        derrotas_purrinha INTEGER NOT NULL DEFAULT 0,
+        total_purrinha REAL NOT NULL DEFAULT 0,
+        pendurado INTEGER NOT NULL DEFAULT 0,
+        data_pendurado TEXT NULL
+      );
+      CREATE TABLE clientes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL,
+        pedido_id INTEGER NOT NULL UNIQUE,
+        FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE CASCADE
+      );
+      CREATE TABLE itens_pedido (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pedido_id INTEGER NOT NULL,
+        produto_id INTEGER NOT NULL,
+        quantidade INTEGER NOT NULL,
+        FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE CASCADE,
+        FOREIGN KEY (produto_id) REFERENCES produtos (id) ON DELETE RESTRICT
+      );
+      CREATE TABLE rodadas_purrinha (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pedido_id INTEGER NULL,
+        cliente_nome TEXT NOT NULL,
+        produto_id INTEGER NULL,
+        produto_nome TEXT NOT NULL,
+        quantidade INTEGER NOT NULL,
+        valor_registrado REAL NOT NULL,
+        pago INTEGER NOT NULL DEFAULT 0,
+        data TEXT NOT NULL,
+        estoque_baixado INTEGER NULL,
+        FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE SET NULL,
+        FOREIGN KEY (produto_id) REFERENCES produtos (id) ON DELETE SET NULL
+      );
+      CREATE TABLE pagamentos_parciais (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pedido_id INTEGER NOT NULL,
+        valor REAL NOT NULL,
+        data TEXT NOT NULL,
+        FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE CASCADE
+      );
+
+      INSERT INTO produtos (id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao)
+      VALUES (1, 'Heineken 600ml', 14, 5, 0, 0);
+
+      PRAGMA user_version = 5;
+    `);
+
+    const { inicializarBancoDeDados, produtoRepo } = await carregarDependencias();
+    await inicializarBancoDeDados();
+
+    const versao = mockRawDb.prepare('PRAGMA user_version').get() as { user_version: number };
+    expect(versao.user_version).toBe(6);
+
+    const existente = await produtoRepo.buscarPorId(1);
+    expect(existente?.getNome()).toBe('Heineken 600ml');
+    expect(existente?.getEstoqueMinimo()).toBe(0);
+    expect(existente?.precisaReposicao()).toBe(false);
+
+    const novo = await produtoRepo.salvar('Brahma 300ml', 5, 8, 3, 12, 10);
+    expect(novo.getEstoqueMinimo()).toBe(10);
+    expect(novo.precisaReposicao()).toBe(true);
+
+    const recarregado = await produtoRepo.buscarPorId(novo.getId());
+    expect(recarregado?.getEstoqueMinimo()).toBe(10);
+    expect(recarregado?.precisaReposicao()).toBe(true);
   });
 });

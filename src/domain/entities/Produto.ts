@@ -6,6 +6,7 @@ export interface DadosProduto {
   quantidadeEstoque: number;
   qtdPromocao?: number;
   precoPromocao?: number;
+  estoqueMinimo?: number;
 }
 
 export class Produto {
@@ -15,6 +16,7 @@ export class Produto {
   private quantidadeEstoque: number;
   private qtdPromocao: number;
   private precoPromocao: number;
+  private estoqueMinimo: number;
 
   public static validarDados(dados: DadosProduto): {
     nome: string;
@@ -22,6 +24,7 @@ export class Produto {
     quantidadeEstoque: number;
     qtdPromocao: number;
     precoPromocao: number;
+    estoqueMinimo: number;
   } {
     const nomeLimpo = dados.nome?.trim() ?? '';
     if (nomeLimpo.length === 0) {
@@ -42,6 +45,15 @@ export class Produto {
 
     const qtdPromocao = dados.qtdPromocao ?? 0;
     const precoPromocao = dados.precoPromocao ?? 0;
+    const estoqueMinimo = dados.estoqueMinimo ?? 0;
+
+    if (
+      !Number.isFinite(estoqueMinimo) ||
+      !Number.isInteger(estoqueMinimo) ||
+      estoqueMinimo < 0
+    ) {
+      throw new Error('O estoque mínimo deve ser um número inteiro maior ou igual a zero.');
+    }
 
     if (
       !Number.isFinite(qtdPromocao) ||
@@ -68,6 +80,7 @@ export class Produto {
       quantidadeEstoque: dados.quantidadeEstoque,
       qtdPromocao,
       precoPromocao: arredondarMoeda(precoPromocao),
+      estoqueMinimo,
     };
   }
 
@@ -77,7 +90,8 @@ export class Produto {
     preco: number,
     quantidadeEstoque: number,
     qtdPromocao: number = 0,
-    precoPromocao: number = 0
+    precoPromocao: number = 0,
+    estoqueMinimo: number = 0
   ) {
     this.id = id;
     this.nome = nome.trim();
@@ -85,6 +99,7 @@ export class Produto {
     this.quantidadeEstoque = Math.max(0, Math.trunc(quantidadeEstoque));
     this.qtdPromocao = Math.max(0, Math.trunc(qtdPromocao));
     this.precoPromocao = arredondarMoeda(precoPromocao);
+    this.estoqueMinimo = Math.max(0, Math.trunc(estoqueMinimo));
   }
 
   public getId(): number {
@@ -109,6 +124,18 @@ export class Produto {
 
   public getPrecoPromocao(): number {
     return this.precoPromocao;
+  }
+
+  public getEstoqueMinimo(): number {
+    return this.estoqueMinimo;
+  }
+
+  public temEstoqueMinimoConfigurado(): boolean {
+    return this.estoqueMinimo > 0;
+  }
+
+  public precisaReposicao(): boolean {
+    return this.estoqueMinimo > 0 && this.quantidadeEstoque <= this.estoqueMinimo;
   }
 
   public temPromocaoAtiva(): boolean {

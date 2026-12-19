@@ -53,8 +53,10 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
   const [nome, setNome] = useState('');
   const [precoTexto, setPrecoTexto] = useState('');
   const [estoqueTexto, setEstoqueTexto] = useState('');
+  const [estoqueMinimoTexto, setEstoqueMinimoTexto] = useState('');
   const [qtdPromoTexto, setQtdPromoTexto] = useState('');
   const [precoPromoTexto, setPrecoPromoTexto] = useState('');
+  const [filtrarReposicao, setFiltrarReposicao] = useState(false);
 
   const carregarCardapio = useCallback(async () => {
     try {
@@ -118,6 +120,7 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
     setNome('');
     setPrecoTexto('');
     setEstoqueTexto('');
+    setEstoqueMinimoTexto('');
     setQtdPromoTexto('');
     setPrecoPromoTexto('');
     setModalVisivel(true);
@@ -128,6 +131,9 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
     setNome(produto.getNome());
     setPrecoTexto(formatarValor(produto.getPreco()));
     setEstoqueTexto(String(produto.getQuantidadeEstoque()));
+    setEstoqueMinimoTexto(
+      produto.getEstoqueMinimo() > 0 ? String(produto.getEstoqueMinimo()) : ''
+    );
     setQtdPromoTexto(
       produto.getQtdPromocao() > 0 ? String(produto.getQtdPromocao()) : ''
     );
@@ -151,6 +157,19 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
     if (Number.isNaN(estoqueNumerico)) {
       Alert.alert('Atenção', 'Informe uma quantidade de estoque válida (número inteiro >= 0).');
       return;
+    }
+
+    const estoqueMinimoTrim = estoqueMinimoTexto.trim();
+    let estoqueMinimoNumerico = 0;
+    if (estoqueMinimoTrim !== '') {
+      estoqueMinimoNumerico = parsearInteiroSeguro(estoqueMinimoTrim);
+      if (Number.isNaN(estoqueMinimoNumerico)) {
+        Alert.alert(
+          'Atenção',
+          'Informe um estoque mínimo válido (número inteiro >= 0, ou deixe em branco para desativar).'
+        );
+        return;
+      }
     }
 
     const qtdPromoTrim = qtdPromoTexto.trim();
@@ -184,7 +203,8 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
           precoNumerico,
           estoqueNumerico,
           qtdPromoNumerica,
-          precoPromoNumerico
+          precoPromoNumerico,
+          estoqueMinimoNumerico
         );
       } else {
         await controlarCardapioUC.cadastrarProduto(
@@ -192,7 +212,8 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
           precoNumerico,
           estoqueNumerico,
           qtdPromoNumerica,
-          precoPromoNumerico
+          precoPromoNumerico,
+          estoqueMinimoNumerico
         );
       }
 
@@ -249,6 +270,10 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
     ]);
   };
 
+  const produtosParaRepor = produtos.filter((p) => p.precisaReposicao());
+  const filtroReposicaoAtivo = filtrarReposicao && produtosParaRepor.length > 0;
+  const produtosExibidos = filtroReposicaoAtivo ? produtosParaRepor : produtos;
+
   return (
     <View style={styles.container}>
       <View style={styles.barraSuperior}>
@@ -283,10 +308,45 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
       <MenuLateral
         visivel={menuVisivel}
         telaAtual="CARDAPIO"
+        qtdItensReposicao={produtosParaRepor.length}
         aoFechar={() => setMenuVisivel(false)}
         aoNavegar={aoNavegar}
         aoSair={handleConfirmarLogout}
       />
+
+      {produtosParaRepor.length > 0 && (
+        <View style={styles.bannerReposicao}>
+          <View style={styles.bannerReposicaoInfo}>
+            <MaterialCommunityIcons
+              name="alert-outline"
+              size={18}
+              color={colors.warning}
+            />
+            <Text style={styles.textoBannerReposicao}>
+              {produtosParaRepor.length}{' '}
+              {produtosParaRepor.length === 1
+                ? 'item precisa de reposição'
+                : 'itens precisam de reposição'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[
+              styles.chipFiltroReposicao,
+              filtroReposicaoAtivo && styles.chipFiltroReposicaoAtivo,
+            ]}
+            onPress={() => setFiltrarReposicao((prev) => !prev)}
+          >
+            <Text
+              style={[
+                styles.textoChipFiltroReposicao,
+                filtroReposicaoAtivo && styles.textoChipFiltroReposicaoAtivo,
+              ]}
+            >
+              {filtroReposicaoAtivo ? 'VER TODOS' : 'SÓ REPOSIÇÃO'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {carregandoInicial && produtos.length === 0 ? (
         <View style={styles.estadoCarregando}>
@@ -315,7 +375,7 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
         </ScrollView>
       ) : (
         <FlatList
-          data={produtos}
+          data={produtosExibidos}
           keyExtractor={(item) => String(item.getId())}
           contentContainerStyle={styles.listaProdutos}
           refreshControl={
@@ -330,8 +390,20 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
           }
           renderItem={({ item }) => {
             const semEstoque = item.getQuantidadeEstoque() === 0;
+            const precisaRepor = item.precisaReposicao();
+            const temMinimo = item.temEstoqueMinimoConfigurado();
+
             return (
-              <View style={styles.cardProduto}>
+              <View
+                style={[
+                  styles.cardProduto,
+                  semEstoque
+                    ? styles.cardProdutoEsgotado
+                    : precisaRepor
+                      ? styles.cardProdutoRepor
+                      : null,
+                ]}
+              >
                 <View style={styles.infoProduto}>
                   <Text style={styles.nomeProduto}>{item.getNome()}</Text>
                   <Text style={styles.precoProduto}>
@@ -344,16 +416,25 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
                     <Text
                       style={[
                         styles.textoEstoque,
-                        semEstoque && styles.textoEstoqueZerado,
+                        semEstoque
+                          ? styles.textoEstoqueZerado
+                          : precisaRepor
+                            ? styles.textoEstoqueRepor
+                            : null,
                       ]}
                     >
                       Estoque: {item.getQuantidadeEstoque()} un.
+                      {temMinimo ? `  •  Mín: ${item.getEstoqueMinimo()}` : ''}
                     </Text>
-                    {semEstoque && (
+                    {semEstoque ? (
                       <View style={styles.badgeEsgotado}>
                         <Text style={styles.textoBadgeEsgotado}>ESGOTADO</Text>
                       </View>
-                    )}
+                    ) : precisaRepor ? (
+                      <View style={styles.badgeRepor}>
+                        <Text style={styles.textoBadgeRepor}>REPOR</Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
 
@@ -444,6 +525,18 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
                   />
                 </View>
               </View>
+
+              <Text style={styles.labelInput}>
+                Estoque Mínimo p/ Alerta (Opcional — 0 = sem alerta)
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ex: 10 (avisa quando atingir 10 un.)"
+                placeholderTextColor={colors.textSecondary}
+                keyboardType="number-pad"
+                value={estoqueMinimoTexto}
+                onChangeText={setEstoqueMinimoTexto}
+              />
 
               <Text style={styles.labelInput}>
                 Promoção por Lote (Opcional — ex: 3 por R$ 12,00)
@@ -540,6 +633,49 @@ const styles = StyleSheet.create({
     color: colors.onPrimary,
     letterSpacing: 0.2,
   },
+  bannerReposicao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.warningSoft,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.warningBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  bannerReposicaoInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  textoBannerReposicao: {
+    color: colors.warning,
+    fontSize: 13,
+    fontWeight: 'bold',
+    flexShrink: 1,
+  },
+  chipFiltroReposicao: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  chipFiltroReposicaoAtivo: {
+    backgroundColor: colors.warning,
+    borderColor: colors.warning,
+  },
+  textoChipFiltroReposicao: {
+    color: colors.warning,
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
+  textoChipFiltroReposicaoAtivo: {
+    color: colors.onDark,
+  },
   listaProdutos: {
     padding: 12,
     paddingBottom: 90,
@@ -555,6 +691,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     elevation: 1,
+  },
+  cardProdutoRepor: {
+    borderColor: colors.warningBorder,
+    borderWidth: 1.5,
+  },
+  cardProdutoEsgotado: {
+    borderColor: colors.dangerBorder,
   },
   infoProduto: {
     flex: 1,
@@ -585,6 +728,10 @@ const styles = StyleSheet.create({
     color: colors.danger,
     fontWeight: 'bold',
   },
+  textoEstoqueRepor: {
+    color: colors.warning,
+    fontWeight: 'bold',
+  },
   badgeEsgotado: {
     backgroundColor: colors.dangerSoft,
     borderWidth: 1,
@@ -595,6 +742,19 @@ const styles = StyleSheet.create({
   },
   textoBadgeEsgotado: {
     color: colors.danger,
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  badgeRepor: {
+    backgroundColor: colors.warningSoft,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  textoBadgeRepor: {
+    color: colors.warning,
     fontSize: 10,
     fontWeight: 'bold',
   },

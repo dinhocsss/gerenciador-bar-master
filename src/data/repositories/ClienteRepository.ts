@@ -31,6 +31,7 @@ interface ItemProdutoRow {
   produto_estoque: number;
   produto_qtd_promo: number;
   produto_preco_promo: number;
+  produto_estoque_minimo?: number;
 }
 
 interface RodadaPurrinhaRow {
@@ -50,6 +51,7 @@ interface RodadaPurrinhaRow {
   produto_atual_estoque: number | null;
   produto_atual_qtd_promo: number | null;
   produto_atual_preco_promo: number | null;
+  produto_atual_estoque_minimo?: number | null;
 }
 
 interface PagamentoParcialRow {
@@ -78,7 +80,8 @@ export class ClienteRepository implements IClienteRepository {
       row.produto_preco,
       row.produto_estoque,
       row.produto_qtd_promo || 0,
-      row.produto_preco_promo || 0
+      row.produto_preco_promo || 0,
+      row.produto_estoque_minimo ?? 0
     );
     return new ItemPedido(row.item_id, row.item_quantidade, produto);
   }
@@ -95,7 +98,8 @@ export class ClienteRepository implements IClienteRepository {
             row.produto_atual_preco,
             row.produto_atual_estoque,
             row.produto_atual_qtd_promo || 0,
-            row.produto_atual_preco_promo || 0
+            row.produto_atual_preco_promo || 0,
+            row.produto_atual_estoque_minimo ?? 0
           )
         : null;
 
@@ -185,7 +189,8 @@ export class ClienteRepository implements IClienteRepository {
           pr.preco AS produto_preco,
           pr.quantidade_estoque AS produto_estoque,
           pr.qtd_promocao AS produto_qtd_promo,
-          pr.preco_promocao AS produto_preco_promo
+          pr.preco_promocao AS produto_preco_promo,
+          pr.estoque_minimo AS produto_estoque_minimo
         FROM itens_pedido ip
         INNER JOIN produtos pr ON ip.produto_id = pr.id
         WHERE ip.pedido_id IN (${placeholders})
@@ -211,7 +216,8 @@ export class ClienteRepository implements IClienteRepository {
           pr.preco AS produto_atual_preco,
           pr.quantidade_estoque AS produto_atual_estoque,
           pr.qtd_promocao AS produto_atual_qtd_promo,
-          pr.preco_promocao AS produto_atual_preco_promo
+          pr.preco_promocao AS produto_atual_preco_promo,
+          pr.estoque_minimo AS produto_atual_estoque_minimo
         FROM rodadas_purrinha rp
         LEFT JOIN produtos pr ON rp.produto_id = pr.id
         WHERE rp.pedido_id IN (${placeholders})
@@ -664,7 +670,8 @@ export class ClienteRepository implements IClienteRepository {
         pr.preco AS produto_atual_preco,
         pr.quantidade_estoque AS produto_atual_estoque,
         pr.qtd_promocao AS produto_atual_qtd_promo,
-        pr.preco_promocao AS produto_atual_preco_promo
+        pr.preco_promocao AS produto_atual_preco_promo,
+        pr.estoque_minimo AS produto_atual_estoque_minimo
       FROM rodadas_purrinha rp
       LEFT JOIN produtos pr ON rp.produto_id = pr.id
       ORDER BY rp.id DESC
@@ -793,7 +800,8 @@ export class ClienteRepository implements IClienteRepository {
         pr.preco AS produto_preco,
         pr.quantidade_estoque AS produto_estoque,
         pr.qtd_promocao AS produto_qtd_promo,
-        pr.preco_promocao AS produto_preco_promo
+        pr.preco_promocao AS produto_preco_promo,
+        pr.estoque_minimo AS produto_estoque_minimo
       FROM itens_pedido ip
       INNER JOIN produtos pr ON ip.produto_id = pr.id
       WHERE ip.pedido_id = ?
@@ -827,7 +835,8 @@ export class ClienteRepository implements IClienteRepository {
         pr.preco AS produto_atual_preco,
         pr.quantidade_estoque AS produto_atual_estoque,
         pr.qtd_promocao AS produto_atual_qtd_promo,
-        pr.preco_promocao AS produto_atual_preco_promo
+        pr.preco_promocao AS produto_atual_preco_promo,
+        pr.estoque_minimo AS produto_atual_estoque_minimo
       FROM rodadas_purrinha rp
       LEFT JOIN produtos pr ON rp.produto_id = pr.id
       WHERE rp.pedido_id = ?

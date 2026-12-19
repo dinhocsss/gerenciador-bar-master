@@ -14,6 +14,7 @@ describe('Produto — validações e estoque', () => {
       quantidadeEstoque: 20,
       qtdPromocao: 0,
       precoPromocao: 0,
+      estoqueMinimo: 0,
     });
 
     const comPromo = Produto.validarDados({
@@ -73,6 +74,52 @@ describe('Produto — validações e estoque', () => {
 
     prod.incrementarEstoque(3);
     expect(prod.getQuantidadeEstoque()).toBe(3);
+  });
+
+  test('aviso de estoque mínimo: quantidade > minimo, === minimo, < minimo e minimo === 0', () => {
+    // quantidade > minimo -> sem alerta
+    const acimaDoMinimo = new Produto(1, 'Skol', 5, 11, 3, 12, 10);
+    expect(acimaDoMinimo.temEstoqueMinimoConfigurado()).toBe(true);
+    expect(acimaDoMinimo.getEstoqueMinimo()).toBe(10);
+    expect(acimaDoMinimo.precisaReposicao()).toBe(false);
+
+    // quantidade === minimo -> precisa reposição
+    const igualAoMinimo = new Produto(2, 'Skol', 5, 10, 3, 12, 10);
+    expect(igualAoMinimo.precisaReposicao()).toBe(true);
+
+    // quantidade < minimo (inclusive zerado) -> precisa reposição
+    const abaixoDoMinimo = new Produto(3, 'Skol', 5, 4, 3, 12, 10);
+    expect(abaixoDoMinimo.precisaReposicao()).toBe(true);
+    const zeradoComMinimo = new Produto(4, 'Skol', 5, 0, 3, 12, 10);
+    expect(zeradoComMinimo.precisaReposicao()).toBe(true);
+
+    // minimo === 0 -> alerta desativado mesmo com estoque baixo ou zerado
+    const semMinimoComEstoqueBaixo = new Produto(5, 'Água', 3, 2, 0, 0, 0);
+    expect(semMinimoComEstoqueBaixo.temEstoqueMinimoConfigurado()).toBe(false);
+    expect(semMinimoComEstoqueBaixo.precisaReposicao()).toBe(false);
+
+    const semMinimoZerado = new Produto(6, 'Água', 3, 0, 0, 0, 0);
+    expect(semMinimoZerado.precisaReposicao()).toBe(false);
+  });
+
+  test('rejeita estoque mínimo negativo ou não inteiro', () => {
+    expect(() =>
+      Produto.validarDados({
+        nome: 'Skol',
+        preco: 5,
+        quantidadeEstoque: 10,
+        estoqueMinimo: -1,
+      })
+    ).toThrow(/estoque mínimo/i);
+
+    expect(() =>
+      Produto.validarDados({
+        nome: 'Skol',
+        preco: 5,
+        quantidadeEstoque: 10,
+        estoqueMinimo: 2.5,
+      })
+    ).toThrow(/estoque mínimo/i);
   });
 });
 

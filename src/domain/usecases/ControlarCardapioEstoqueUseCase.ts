@@ -20,7 +20,8 @@ export class ControlarCardapioEstoqueUseCase {
     preco: number,
     quantidadeEstoque: number,
     qtdPromocao: number = 0,
-    precoPromocao: number = 0
+    precoPromocao: number = 0,
+    estoqueMinimo: number = 0
   ): Promise<Produto> {
     const validado = Produto.validarDados({
       nome,
@@ -28,6 +29,7 @@ export class ControlarCardapioEstoqueUseCase {
       quantidadeEstoque,
       qtdPromocao,
       precoPromocao,
+      estoqueMinimo,
     });
 
     return await this.produtoRepo.salvar(
@@ -35,7 +37,8 @@ export class ControlarCardapioEstoqueUseCase {
       validado.preco,
       validado.quantidadeEstoque,
       validado.qtdPromocao,
-      validado.precoPromocao
+      validado.precoPromocao,
+      validado.estoqueMinimo
     );
   }
 
@@ -45,7 +48,8 @@ export class ControlarCardapioEstoqueUseCase {
     preco: number,
     novaQuantidadeEstoque: number,
     qtdPromocao: number = 0,
-    precoPromocao: number = 0
+    precoPromocao: number = 0,
+    estoqueMinimo: number = 0
   ): Promise<void> {
     const validado = Produto.validarDados({
       nome,
@@ -53,6 +57,7 @@ export class ControlarCardapioEstoqueUseCase {
       quantidadeEstoque: novaQuantidadeEstoque,
       qtdPromocao,
       precoPromocao,
+      estoqueMinimo,
     });
 
     const produto = new Produto(
@@ -61,7 +66,8 @@ export class ControlarCardapioEstoqueUseCase {
       validado.preco,
       validado.quantidadeEstoque,
       validado.qtdPromocao,
-      validado.precoPromocao
+      validado.precoPromocao,
+      validado.estoqueMinimo
     );
     await this.produtoRepo.atualizar(produto);
   }

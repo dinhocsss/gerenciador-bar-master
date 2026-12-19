@@ -6,7 +6,8 @@ export interface IProdutoRepository {
     preco: number,
     quantidadeEstoque: number,
     qtdPromocao?: number,
-    precoPromocao?: number
+    precoPromocao?: number,
+    estoqueMinimo?: number
   ): Promise<Produto>;
   listarTodos(): Promise<Produto[]>;
   buscarPorNome(termo: string): Promise<Produto[]>;

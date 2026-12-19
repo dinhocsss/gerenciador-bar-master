@@ -11,7 +11,11 @@ interface ProdutoSupabaseRow {
   quantidade_estoque: number | string;
   qtd_promocao: number | string | null;
   preco_promocao: number | string | null;
+  estoque_minimo?: number | string | null;
 }
+
+const COLUNAS_PRODUTO =
+  'id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao, estoque_minimo';
 
 function ordenarProdutosPorNome(produtos: Produto[]): Produto[] {
   return [...produtos].sort((a, b) =>
@@ -29,7 +33,8 @@ export class SupabaseProdutoRepository implements IProdutoRepository {
       Number(row.preco),
       Number(row.quantidade_estoque),
       Number(row.qtd_promocao ?? 0),
-      Number(row.preco_promocao ?? 0)
+      Number(row.preco_promocao ?? 0),
+      Number(row.estoque_minimo ?? 0)
     );
   }
 
@@ -38,7 +43,8 @@ export class SupabaseProdutoRepository implements IProdutoRepository {
     preco: number,
     quantidadeEstoque: number,
     qtdPromocao: number = 0,
-    precoPromocao: number = 0
+    precoPromocao: number = 0,
+    estoqueMinimo: number = 0
   ): Promise<Produto> {
     const supabase = this.obterCliente();
     const { data, error } = await supabase
@@ -49,8 +55,9 @@ export class SupabaseProdutoRepository implements IProdutoRepository {
         quantidade_estoque: quantidadeEstoque,
         qtd_promocao: qtdPromocao,
         preco_promocao: precoPromocao,
+        estoque_minimo: estoqueMinimo,
       })
-      .select('id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao')
+      .select(COLUNAS_PRODUTO)
       .single();
 
     if (error || !data) {
@@ -64,7 +71,7 @@ export class SupabaseProdutoRepository implements IProdutoRepository {
     const supabase = this.obterCliente();
     const { data, error } = await supabase
       .from('produtos')
-      .select('id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao')
+      .select(COLUNAS_PRODUTO)
       .order('nome', { ascending: true });
 
     if (error) {
@@ -81,7 +88,7 @@ export class SupabaseProdutoRepository implements IProdutoRepository {
 
     const { data, error } = await supabase
       .from('produtos')
-      .select('id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao')
+      .select(COLUNAS_PRODUTO)
       .ilike('nome', `%${termoSeguro}%`)
       .order('nome', { ascending: true });
 
@@ -97,7 +104,7 @@ export class SupabaseProdutoRepository implements IProdutoRepository {
     const supabase = this.obterCliente();
     const { data, error } = await supabase
       .from('produtos')
-      .select('id, nome, preco, quantidade_estoque, qtd_promocao, preco_promocao')
+      .select(COLUNAS_PRODUTO)
       .eq('id', id)
       .maybeSingle();
 
@@ -118,6 +125,7 @@ export class SupabaseProdutoRepository implements IProdutoRepository {
         quantidade_estoque: produto.getQuantidadeEstoque(),
         qtd_promocao: produto.getQtdPromocao(),
         preco_promocao: produto.getPrecoPromocao(),
+        estoque_minimo: produto.getEstoqueMinimo(),
       })
       .eq('id', produto.getId());
 

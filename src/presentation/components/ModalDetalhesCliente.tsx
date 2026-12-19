@@ -660,7 +660,10 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                   const selecionado = produtoSelecionado?.getId() === prod.getId();
                   const estoque = prod.getQuantidadeEstoque();
                   const semEstoque = estoque === 0;
-                  const estoqueBaixo = estoque > 0 && estoque <= 5;
+                  const precisaRepor = prod.precisaReposicao();
+                  const estoqueBaixo =
+                    !semEstoque &&
+                    (prod.temEstoqueMinimoConfigurado() ? precisaRepor : estoque <= 5);
 
                   return (
                     <TouchableOpacity
@@ -712,7 +715,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                                 : styles.textoEstoqueOk,
                           ]}
                         >
-                          {semEstoque ? 'ESGOTADO' : 'EST.'}
+                          {semEstoque ? 'ESGOTADO' : precisaRepor ? 'REPOR' : 'EST.'}
                         </Text>
                       </View>
                     </TouchableOpacity>

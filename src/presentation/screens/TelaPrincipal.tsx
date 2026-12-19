@@ -76,6 +76,9 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       ? `🎲 Purrinha (+${combosCache[0].getQtdPromocao()})`
       : '🎲 Purrinha';
   });
+  const [qtdItensReposicao, setQtdItensReposicao] = useState(
+    () => (obterProdutosEmCache() ?? []).filter((p) => p.precisaReposicao()).length
+  );
 
   const [modalPurrinhaVisivel, setModalPurrinhaVisivel] = useState(false);
   const [clientePerdedorPurrinha, setClientePerdedorPurrinha] = useState<Cliente | null>(null);
@@ -123,6 +126,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
   const aplicarProdutosCarregados = useCallback((todosProdutos: Produto[]) => {
     salvarProdutosEmCache(todosProdutos);
+    setQtdItensReposicao(todosProdutos.filter((p) => p.precisaReposicao()).length);
     const combos = todosProdutos.filter((p) => p.temPromocaoAtiva());
     if (combos.length === 1) {
       setRotuloBotaoPurrinha(`🎲 Purrinha (+${combos[0].getQtdPromocao()})`);
@@ -643,7 +647,11 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
             onPress={() => {
               void handleNavegarParaCardapio();
             }}
-            accessibilityLabel="Abrir Cardápio e Estoque"
+            accessibilityLabel={
+              qtdItensReposicao > 0
+                ? `Abrir Cardápio e Estoque (${qtdItensReposicao} itens para repor)`
+                : 'Abrir Cardápio e Estoque'
+            }
             hitSlop={4}
           >
             <MaterialCommunityIcons
@@ -651,6 +659,13 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
               size={24}
               color={colors.onPrimary}
             />
+            {qtdItensReposicao > 0 && (
+              <View style={styles.badgeReposicaoTopo}>
+                <Text style={styles.textoBadgeReposicaoTopo}>
+                  {qtdItensReposicao > 99 ? '99+' : qtdItensReposicao}
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -671,6 +686,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         visivel={menuVisivel}
         telaAtual="PRINCIPAL"
         desabilitado={processando}
+        qtdItensReposicao={qtdItensReposicao}
         aoFechar={() => setMenuVisivel(false)}
         aoNavegar={handleNavegarPeloMenu}
         aoSair={handleConfirmarLogout}
@@ -841,7 +857,10 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
             {opcoesComboPurrinha.map((prod) => {
               const estoque = prod.getQuantidadeEstoque();
               const semEstoque = estoque === 0;
-              const estoqueBaixo = estoque > 0 && estoque <= 5;
+              const precisaRepor = prod.precisaReposicao();
+              const estoqueBaixo =
+                !semEstoque &&
+                (prod.temEstoqueMinimoConfigurado() ? precisaRepor : estoque <= 5);
 
               return (
                 <TouchableOpacity
@@ -893,7 +912,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
                             : styles.textoEstoqueOk,
                       ]}
                     >
-                      {semEstoque ? 'ESGOTADO' : 'EST.'}
+                      {semEstoque ? 'ESGOTADO' : precisaRepor ? 'REPOR' : 'EST.'}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -973,6 +992,27 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  badgeReposicaoTopo: {
+    position: 'absolute',
+    top: 3,
+    right: 2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    backgroundColor: colors.warning,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBadgeReposicaoTopo: {
+    color: colors.onDark,
+    fontSize: 9,
+    fontWeight: 'bold',
+    lineHeight: 11,
   },
   listaCards: {
     padding: 8,

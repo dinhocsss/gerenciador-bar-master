@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { arredondarMoeda } from '../../domain/utils/moeda';
 
 const NOME_BANCO = 'gerenciador_bar.db';
-const VERSAO_SCHEMA_ATUAL = 5;
+const VERSAO_SCHEMA_ATUAL = 6;
 
 let conexaoPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let filaTransacoes: Promise<unknown> = Promise.resolve();
@@ -76,7 +76,8 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
       preco REAL NOT NULL,
       quantidade_estoque INTEGER NOT NULL DEFAULT 0,
       qtd_promocao INTEGER NOT NULL DEFAULT 0,
-      preco_promocao REAL NOT NULL DEFAULT 0
+      preco_promocao REAL NOT NULL DEFAULT 0,
+      estoque_minimo INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS pedidos (
@@ -223,7 +224,7 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
     versaoAtual = 4;
   }
 
-  if (versaoAtual < VERSAO_SCHEMA_ATUAL) {
+  if (versaoAtual < 5) {
     // Migração incremental v4 -> v5: registra quanto realmente foi baixado do estoque na Purrinha
     const colunasRodadas = await db.getAllAsync<{ name: string }>(
       'PRAGMA table_info(rodadas_purrinha);'
@@ -231,6 +232,20 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
     const nomesRodadas = new Set(colunasRodadas.map((c) => c.name));
     if (!nomesRodadas.has('estoque_baixado')) {
       await db.execAsync('ALTER TABLE rodadas_purrinha ADD COLUMN estoque_baixado INTEGER NULL;');
+    }
+
+    await db.execAsync('PRAGMA user_version = 5;');
+    versaoAtual = 5;
+  }
+
+  if (versaoAtual < VERSAO_SCHEMA_ATUAL) {
+    // Migração incremental v5 -> v6: estoque mínimo configurável para aviso de reposição
+    const colunasProdutos = await db.getAllAsync<{ name: string }>('PRAGMA table_info(produtos);');
+    const nomesProdutos = new Set(colunasProdutos.map((c) => c.name));
+    if (!nomesProdutos.has('estoque_minimo')) {
+      await db.execAsync(
+        'ALTER TABLE produtos ADD COLUMN estoque_minimo INTEGER NOT NULL DEFAULT 0;'
+      );
     }
 
     await db.execAsync(`PRAGMA user_version = ${VERSAO_SCHEMA_ATUAL};`);

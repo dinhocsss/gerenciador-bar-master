@@ -16,7 +16,11 @@ import { ResumoPlacarPurrinha } from '../../domain/entities/RodadaPurrinha';
 import { GerenciarPurrinhaUseCase } from '../../domain/usecases/GerenciarPurrinhaUseCase';
 import { formatarMoeda } from '../../domain/utils/moeda';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
-import { obterPlacarEmCache, salvarPlacarEmCache } from '../state/cacheSessao';
+import {
+  obterPlacarEmCache,
+  obterProdutosEmCache,
+  salvarPlacarEmCache,
+} from '../state/cacheSessao';
 import { colors } from '../../theme/colors';
 
 interface TelaPurrinhaProps {
@@ -236,6 +240,9 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
         visivel={menuVisivel}
         telaAtual="PURRINHA"
         desabilitado={processando}
+        qtdItensReposicao={
+          (obterProdutosEmCache() ?? []).filter((p) => p.precisaReposicao()).length
+        }
         aoFechar={() => setMenuVisivel(false)}
         aoNavegar={aoNavegar}
         aoSair={handleConfirmarLogout}
