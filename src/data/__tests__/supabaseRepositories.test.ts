@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Produto } from '../../domain/entities/Produto';
 import { SupabaseClienteRepository } from '../supabase/SupabaseClienteRepository';
+import { SupabaseCreditoRepository } from '../supabase/SupabaseCreditoRepository';
 import { SupabaseProdutoRepository } from '../supabase/SupabaseProdutoRepository';
 
 interface RespostaSupabaseMock {
@@ -347,13 +348,137 @@ describe('SupabaseClienteRepository', () => {
     await expect(repo.listarClientesAtivos()).rejects.toThrow(/sem conexão com a internet/i);
   });
 
-  test('estornarPagamentoParcial lança erro quando registro não existe', async () => {
-    const { client, from } = criarSupabaseMock();
-    from.mockReturnValueOnce(criarQueryBuilderMock({ data: [] }));
+  test('estornarPagamentoParcial chama rpc_estornar_pagamento_parcial_seguro e repassa erro', async () => {
+    const { client, rpc } = criarSupabaseMock();
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Pagamento parcial não encontrado.' },
+    });
 
     const repo = new SupabaseClienteRepository(() => client);
     await expect(repo.estornarPagamentoParcial(999)).rejects.toThrow(
       'Pagamento parcial não encontrado.'
     );
+    expect(rpc).toHaveBeenCalledWith('rpc_estornar_pagamento_parcial_seguro', {
+      p_pagamento_id: 999,
+    });
+  });
+});
+
+describe('SupabaseCreditoRepository', () => {
+  test('lista créditos com movimentações aninhadas em consulta única', async () => {
+    const { client, from } = criarSupabaseMock();
+    from.mockReturnValueOnce(
+      criarQueryBuilderMock({
+        data: [
+          {
+            id: 1,
+            chave_cliente: 'gustavo',
+            cliente_nome: 'Gustavo',
+            tipo: 'DINHEIRO',
+            saldo_valor: '50.00',
+            produto_id: null,
+            produto_nome: null,
+            quantidade_disponivel: 0,
+            atualizado_em: '2026-12-19T18:00:00.000Z',
+            produtos: null,
+            movimentacoes_credito: [
+              {
+                id: 10,
+                credito_id: 1,
+                tipo_movimentacao: 'ADICAO_DINHEIRO',
+                valor: '50.00',
+                quantidade: 0,
+                estoque_movimentado: 0,
+                pedido_id: null,
+                item_pedido_id: null,
+                pagamento_parcial_id: null,
+                observacao: 'Adiantou no PIX',
+                estornada: false,
+                data: '2026-12-19T18:00:00.000Z',
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const repo = new SupabaseCreditoRepository(() => client);
+    const lista = await repo.listarTodos();
+
+    expect(from).toHaveBeenCalledTimes(1);
+    expect(lista).toHaveLength(1);
+    expect(lista[0].getSaldoValor()).toBe(50);
+    expect(lista[0].getMovimentacoes()).toHaveLength(1);
+  });
+
+  test('chama RPCs atômicas de dinheiro, item, conversão, resgate e estorno', async () => {
+    const { client, rpc } = criarSupabaseMock();
+    rpc
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({
+        data: [{ pagamento_parcial_id: 5, valor_usado: '30.00', saldo_credito_restante: '20.00' }],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            credito_id: 2,
+            produto_nome: 'Skol',
+            quantidade_disponivel: 2,
+            estoque_devolvido: 2,
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            produto_nome: 'Skol',
+            estoque_anterior: 5,
+            estoque_atual: 4,
+            quantidade_restante: 1,
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: null, error: null });
+
+    const repo = new SupabaseCreditoRepository(() => client);
+
+    await repo.adicionarCreditoDinheiro('Gustavo', 50, 'PIX');
+    expect(rpc).toHaveBeenNthCalledWith(1, 'rpc_adicionar_credito_dinheiro', {
+      p_cliente_nome: 'Gustavo',
+      p_valor: 50,
+      p_observacao: 'PIX',
+    });
+
+    const uso = await repo.usarCreditoDinheiroNaComanda(10, 1, 30);
+    expect(uso).toEqual({ pagamentoParcialId: 5, valorUsado: 30, saldoCreditoRestante: 20 });
+
+    await repo.adicionarCreditoItem('João', 7, 2);
+    expect(rpc).toHaveBeenNthCalledWith(3, 'rpc_adicionar_credito_item', {
+      p_cliente_nome: 'João',
+      p_produto_id: 7,
+      p_quantidade: 2,
+      p_observacao: null,
+    });
+
+    const conv = await repo.converterItemComandaEmCredito(10, 4, 2);
+    expect(conv.estoqueDevolvido).toBe(2);
+
+    const resgate = await repo.resgatarCreditoItem(2, 1, 10);
+    expect(resgate).toEqual({
+      produtoNome: 'Skol',
+      estoqueAnterior: 5,
+      estoqueAtual: 4,
+      quantidadeRestante: 1,
+    });
+
+    await repo.estornarMovimentacao(99);
+    expect(rpc).toHaveBeenNthCalledWith(6, 'rpc_estornar_movimentacao_credito', {
+      p_movimentacao_id: 99,
+    });
   });
 });

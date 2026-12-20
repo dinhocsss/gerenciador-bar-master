@@ -340,23 +340,32 @@ export class ClienteRepository implements IClienteRepository {
       );
 
       const estoqueAnterior = produto.getQuantidadeEstoque();
+      const estoqueBaixado = Math.min(estoqueAnterior, quantidade);
       produto.decrementarEstoque(quantidade);
       const estoqueAtual = produto.getQuantidadeEstoque();
 
-      const itemExistente = await db.getFirstAsync<{ id: number; quantidade: number }>(
-        'SELECT id, quantidade FROM itens_pedido WHERE pedido_id = ? AND produto_id = ?',
+      const itemExistente = await db.getFirstAsync<{
+        id: number;
+        quantidade: number;
+        estoque_baixado: number;
+      }>(
+        'SELECT id, quantidade, estoque_baixado FROM itens_pedido WHERE pedido_id = ? AND produto_id = ?',
         [pedidoId, produtoId]
       );
 
       if (itemExistente) {
-        await db.runAsync('UPDATE itens_pedido SET quantidade = ? WHERE id = ?', [
-          itemExistente.quantidade + quantidade,
-          itemExistente.id,
-        ]);
+        await db.runAsync(
+          'UPDATE itens_pedido SET quantidade = ?, estoque_baixado = ? WHERE id = ?',
+          [
+            itemExistente.quantidade + quantidade,
+            itemExistente.estoque_baixado + estoqueBaixado,
+            itemExistente.id,
+          ]
+        );
       } else {
         await db.runAsync(
-          'INSERT INTO itens_pedido (pedido_id, produto_id, quantidade) VALUES (?, ?, ?)',
-          [pedidoId, produtoId, quantidade]
+          'INSERT INTO itens_pedido (pedido_id, produto_id, quantidade, estoque_baixado) VALUES (?, ?, ?, ?)',
+          [pedidoId, produtoId, quantidade, estoqueBaixado]
         );
       }
 
@@ -389,10 +398,11 @@ export class ClienteRepository implements IClienteRepository {
         id: number;
         produto_id: number;
         quantidade: number;
-      }>('SELECT id, produto_id, quantidade FROM itens_pedido WHERE id = ? AND pedido_id = ?', [
-        itemId,
-        pedidoId,
-      ]);
+        estoque_baixado: number;
+      }>(
+        'SELECT id, produto_id, quantidade, estoque_baixado FROM itens_pedido WHERE id = ? AND pedido_id = ?',
+        [itemId, pedidoId]
+      );
 
       if (!itemRow) {
         throw new Error('Item não encontrado na comanda.');
@@ -421,16 +431,25 @@ export class ClienteRepository implements IClienteRepository {
 
       if (novaQuantidade <= 0) {
         await db.runAsync('DELETE FROM itens_pedido WHERE id = ?', [itemRow.id]);
-        produto.incrementarEstoque(itemRow.quantidade);
+        const qtdDevolver = Math.min(itemRow.estoque_baixado, itemRow.quantidade);
+        if (qtdDevolver > 0) {
+          produto.incrementarEstoque(qtdDevolver);
+        }
+      } else if (delta > 0) {
+        const baixadoAgora = Math.min(estoqueAnterior, delta);
+        await db.runAsync(
+          'UPDATE itens_pedido SET quantidade = ?, estoque_baixado = ? WHERE id = ?',
+          [novaQuantidade, itemRow.estoque_baixado + baixadoAgora, itemRow.id]
+        );
+        produto.decrementarEstoque(delta);
       } else {
-        await db.runAsync('UPDATE itens_pedido SET quantidade = ? WHERE id = ?', [
-          novaQuantidade,
-          itemRow.id,
-        ]);
-        if (delta > 0) {
-          produto.decrementarEstoque(delta);
-        } else {
-          produto.incrementarEstoque(Math.abs(delta));
+        const qtdDevolver = Math.min(itemRow.estoque_baixado, Math.abs(delta));
+        await db.runAsync(
+          'UPDATE itens_pedido SET quantidade = ?, estoque_baixado = ? WHERE id = ?',
+          [novaQuantidade, Math.max(0, itemRow.estoque_baixado - qtdDevolver), itemRow.id]
+        );
+        if (qtdDevolver > 0) {
+          produto.incrementarEstoque(qtdDevolver);
         }
       }
 
@@ -525,6 +544,29 @@ export class ClienteRepository implements IClienteRepository {
    */
   public async estornarPagamentoParcial(pagamentoId: number): Promise<void> {
     await executarEmTransacao(async (db) => {
+      const movCredito = await db.getFirstAsync<{
+        id: number;
+        credito_id: number;
+        valor: number;
+      }>(
+        `SELECT id, credito_id, valor
+         FROM movimentacoes_credito
+         WHERE pagamento_parcial_id = ? AND tipo_movimentacao = 'USO_DINHEIRO' AND estornada = 0`,
+        [pagamentoId]
+      );
+
+      if (movCredito) {
+        await db.runAsync(
+          'UPDATE creditos SET saldo_valor = ROUND(saldo_valor + ?, 2), atualizado_em = ? WHERE id = ?',
+          [movCredito.valor, new Date().toISOString(), movCredito.credito_id]
+        );
+        await db.runAsync('UPDATE movimentacoes_credito SET estornada = 1 WHERE id = ?', [
+          movCredito.id,
+        ]);
+        await db.runAsync('DELETE FROM pagamentos_parciais WHERE id = ?', [pagamentoId]);
+        return;
+      }
+
       const existente = await db.getFirstAsync<{ id: number }>(
         'SELECT id FROM pagamentos_parciais WHERE id = ?',
         [pagamentoId]

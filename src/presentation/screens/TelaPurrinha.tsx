@@ -17,6 +17,7 @@ import { GerenciarPurrinhaUseCase } from '../../domain/usecases/GerenciarPurrinh
 import { formatarMoeda } from '../../domain/utils/moeda';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
 import {
+  obterCreditosEmCache,
   obterPlacarEmCache,
   obterProdutosEmCache,
   salvarPlacarEmCache,
@@ -242,6 +243,9 @@ export const TelaPurrinha: React.FC<TelaPurrinhaProps> = ({
         desabilitado={processando}
         qtdItensReposicao={
           (obterProdutosEmCache() ?? []).filter((p) => p.precisaReposicao()).length
+        }
+        qtdClientesComCredito={
+          (obterCreditosEmCache() ?? []).filter((r) => r.temSaldoAtivo).length
         }
         aoFechar={() => setMenuVisivel(false)}
         aoNavegar={aoNavegar}

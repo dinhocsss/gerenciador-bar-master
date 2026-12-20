@@ -1,11 +1,13 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Cliente } from '../../domain/entities/Cliente';
+import { ResumoCreditoCliente } from '../../domain/entities/Credito';
 import { formatarMoeda } from '../../domain/utils/moeda';
 import { colors } from '../../theme/colors';
 
 interface CardClienteProps {
   cliente: Cliente;
+  resumoCredito?: ResumoCreditoCliente | null;
   rotuloBotaoPurrinha?: string;
   desabilitado?: boolean;
   aoClicarNoCard: (cliente: Cliente) => void;
@@ -15,6 +17,7 @@ interface CardClienteProps {
 
 export const CardCliente: React.FC<CardClienteProps> = ({
   cliente,
+  resumoCredito = null,
   rotuloBotaoPurrinha = '🎲 Purrinha',
   desabilitado = false,
   aoClicarNoCard,
@@ -51,6 +54,15 @@ export const CardCliente: React.FC<CardClienteProps> = ({
     : emAtraso
       ? `⏰ ${diasEmAtraso} ${diasEmAtraso === 1 ? 'dia em atraso' : 'dias em atraso'}`
       : null;
+
+  const partesCredito: string[] = [];
+  if (resumoCredito && resumoCredito.saldoDinheiro > 0) {
+    partesCredito.push(formatarMoeda(resumoCredito.saldoDinheiro));
+  }
+  if (resumoCredito && resumoCredito.totalUnidadesItens > 0) {
+    partesCredito.push(`${resumoCredito.totalUnidadesItens} un.`);
+  }
+  const textoCreditoCard = partesCredito.length > 0 ? `💳 Crédito: ${partesCredito.join(' + ')}` : null;
 
   return (
     <TouchableOpacity
@@ -136,6 +148,14 @@ export const CardCliente: React.FC<CardClienteProps> = ({
           <Text style={styles.textoPagoParcial} numberOfLines={1}>
             Já pago: {formatarMoeda(valorPagoParcial)}
           </Text>
+        )}
+
+        {textoCreditoCard && (
+          <View style={styles.badgeCredito}>
+            <Text style={styles.textoBadgeCredito} numberOfLines={1}>
+              {textoCreditoCard}
+            </Text>
+          </View>
         )}
 
         <TouchableOpacity
@@ -275,6 +295,21 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.success,
     marginTop: 2,
+  },
+  badgeCredito: {
+    marginTop: 5,
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: colors.successBorder,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    maxWidth: '100%',
+  },
+  textoBadgeCredito: {
+    fontSize: 10,
+    fontWeight: 'bold',
+    color: colors.success,
   },
   botaoPurrinha: {
     marginTop: 8,

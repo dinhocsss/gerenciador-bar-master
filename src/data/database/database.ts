@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { arredondarMoeda } from '../../domain/utils/moeda';
 
 const NOME_BANCO = 'gerenciador_bar.db';
-const VERSAO_SCHEMA_ATUAL = 6;
+const VERSAO_SCHEMA_ATUAL = 7;
 
 let conexaoPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let filaTransacoes: Promise<unknown> = Promise.resolve();
@@ -102,6 +102,7 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
       pedido_id INTEGER NOT NULL,
       produto_id INTEGER NOT NULL,
       quantidade INTEGER NOT NULL,
+      estoque_baixado INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE CASCADE,
       FOREIGN KEY (produto_id) REFERENCES produtos (id) ON DELETE RESTRICT
     );
@@ -129,10 +130,46 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
       FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS creditos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chave_cliente TEXT NOT NULL,
+      cliente_nome TEXT NOT NULL,
+      tipo TEXT NOT NULL CHECK (tipo IN ('DINHEIRO', 'ITEM')),
+      saldo_valor REAL NOT NULL DEFAULT 0,
+      produto_id INTEGER NULL,
+      produto_nome TEXT NULL,
+      quantidade_disponivel INTEGER NOT NULL DEFAULT 0,
+      criado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL,
+      FOREIGN KEY (produto_id) REFERENCES produtos (id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS movimentacoes_credito (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      credito_id INTEGER NOT NULL,
+      tipo_movimentacao TEXT NOT NULL,
+      valor REAL NOT NULL DEFAULT 0,
+      quantidade INTEGER NOT NULL DEFAULT 0,
+      estoque_movimentado INTEGER NOT NULL DEFAULT 0,
+      pedido_id INTEGER NULL,
+      item_pedido_id INTEGER NULL,
+      pagamento_parcial_id INTEGER NULL,
+      observacao TEXT NULL,
+      estornada INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL,
+      FOREIGN KEY (credito_id) REFERENCES creditos (id) ON DELETE CASCADE,
+      FOREIGN KEY (pedido_id) REFERENCES pedidos (id) ON DELETE SET NULL,
+      FOREIGN KEY (item_pedido_id) REFERENCES itens_pedido (id) ON DELETE SET NULL,
+      FOREIGN KEY (pagamento_parcial_id) REFERENCES pagamentos_parciais (id) ON DELETE SET NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_itens_pedido_pedido_id ON itens_pedido (pedido_id);
     CREATE INDEX IF NOT EXISTS idx_rodadas_purrinha_pedido_id ON rodadas_purrinha (pedido_id);
     CREATE INDEX IF NOT EXISTS idx_rodadas_purrinha_pago ON rodadas_purrinha (pago);
     CREATE INDEX IF NOT EXISTS idx_pagamentos_parciais_pedido_id ON pagamentos_parciais (pedido_id);
+    CREATE INDEX IF NOT EXISTS idx_creditos_chave_cliente ON creditos (chave_cliente);
+    CREATE INDEX IF NOT EXISTS idx_movimentacoes_credito_credito_id ON movimentacoes_credito (credito_id);
+    CREATE INDEX IF NOT EXISTS idx_movimentacoes_credito_pagamento_parcial_id ON movimentacoes_credito (pagamento_parcial_id);
   `);
 
   const versaoRow = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
@@ -238,13 +275,27 @@ export const inicializarBancoDeDados = async (): Promise<void> => {
     versaoAtual = 5;
   }
 
-  if (versaoAtual < VERSAO_SCHEMA_ATUAL) {
+  if (versaoAtual < 6) {
     // Migração incremental v5 -> v6: estoque mínimo configurável para aviso de reposição
     const colunasProdutos = await db.getAllAsync<{ name: string }>('PRAGMA table_info(produtos);');
     const nomesProdutos = new Set(colunasProdutos.map((c) => c.name));
     if (!nomesProdutos.has('estoque_minimo')) {
       await db.execAsync(
         'ALTER TABLE produtos ADD COLUMN estoque_minimo INTEGER NOT NULL DEFAULT 0;'
+      );
+    }
+
+    await db.execAsync('PRAGMA user_version = 6;');
+    versaoAtual = 6;
+  }
+
+  if (versaoAtual < VERSAO_SCHEMA_ATUAL) {
+    // Migração incremental v6 -> v7: tabelas de crédito/movimentações + estoque_baixado em itens_pedido
+    const colunasItens = await db.getAllAsync<{ name: string }>('PRAGMA table_info(itens_pedido);');
+    const nomesItens = new Set(colunasItens.map((c) => c.name));
+    if (!nomesItens.has('estoque_baixado')) {
+      await db.execAsync(
+        'ALTER TABLE itens_pedido ADD COLUMN estoque_baixado INTEGER NOT NULL DEFAULT 0;'
       );
     }
 

@@ -12,13 +12,14 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import { LogoAmarelo } from './LogoAmarelo';
 
-export type TelaApp = 'PRINCIPAL' | 'CARDAPIO' | 'PURRINHA';
+export type TelaApp = 'PRINCIPAL' | 'CARDAPIO' | 'PURRINHA' | 'CREDITOS';
 
 interface MenuLateralProps {
   visivel: boolean;
   telaAtual: TelaApp;
   desabilitado?: boolean;
   qtdItensReposicao?: number;
+  qtdClientesComCredito?: number;
   aoFechar: () => void;
   aoNavegar: (destino: TelaApp) => void;
   aoSair: () => void;
@@ -50,6 +51,12 @@ const ITENS_MENU: ItemMenuConfig[] = [
     subtitulo: 'Ranking de derrotas da roda',
     icone: 'dice-multiple-outline',
   },
+  {
+    destino: 'CREDITOS',
+    titulo: 'Créditos',
+    subtitulo: 'Dinheiro e itens guardados',
+    icone: 'wallet-outline',
+  },
 ];
 
 export const MenuLateral: React.FC<MenuLateralProps> = ({
@@ -57,6 +64,7 @@ export const MenuLateral: React.FC<MenuLateralProps> = ({
   telaAtual,
   desabilitado = false,
   qtdItensReposicao = 0,
+  qtdClientesComCredito = 0,
   aoFechar,
   aoNavegar,
   aoSair,
@@ -115,6 +123,13 @@ export const MenuLateral: React.FC<MenuLateralProps> = ({
                         <View style={styles.badgeReposicaoMenu}>
                           <Text style={styles.textoBadgeReposicaoMenu}>
                             {qtdItensReposicao} repor
+                          </Text>
+                        </View>
+                      )}
+                      {item.destino === 'CREDITOS' && qtdClientesComCredito > 0 && (
+                        <View style={styles.badgeCreditoMenu}>
+                          <Text style={styles.textoBadgeCreditoMenu}>
+                            {qtdClientesComCredito}
                           </Text>
                         </View>
                       )}
@@ -245,6 +260,19 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: 'bold',
     color: colors.warning,
+  },
+  badgeCreditoMenu: {
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: colors.successBorder,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  textoBadgeCreditoMenu: {
+    fontSize: 10,
+    fontWeight: 'bold',
+    color: colors.success,
   },
   tituloItem: {
     fontSize: 15,

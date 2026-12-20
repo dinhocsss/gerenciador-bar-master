@@ -238,7 +238,7 @@ describe('Purrinha + Estoque (integração real SQLite)', () => {
 
     // Verifica preservação dos dados e upgrade para user_version = 6
     const versao = mockRawDb.prepare('PRAGMA user_version').get() as { user_version: number };
-    expect(versao.user_version).toBe(6);
+    expect(versao.user_version).toBe(7);
 
     const skol = await produtoRepo.buscarPorId(1);
     expect(skol?.getNome()).toBe('Skol 300ml');
@@ -326,7 +326,7 @@ describe('Purrinha + Estoque (integração real SQLite)', () => {
     await inicializarBancoDeDados();
 
     const versao = mockRawDb.prepare('PRAGMA user_version').get() as { user_version: number };
-    expect(versao.user_version).toBe(6);
+    expect(versao.user_version).toBe(7);
 
     const existente = await produtoRepo.buscarPorId(1);
     expect(existente?.getNome()).toBe('Heineken 600ml');

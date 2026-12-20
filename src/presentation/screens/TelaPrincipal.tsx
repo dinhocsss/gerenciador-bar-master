@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -17,16 +17,23 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Cliente } from '../../domain/entities/Cliente';
+import {
+  buscarResumoCreditoPorNome,
+  ResumoCreditoCliente,
+} from '../../domain/entities/Credito';
 import { Produto } from '../../domain/entities/Produto';
 import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
+import { normalizarChaveCliente } from '../../domain/utils/clienteChave';
 import { formatarMoeda } from '../../domain/utils/moeda';
 import { CardCliente } from '../components/CardCliente';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
 import { ModalDetalhesCliente } from '../components/ModalDetalhesCliente';
 import {
   obterClientesEmCache,
+  obterCreditosEmCache,
   obterProdutosEmCache,
   salvarClientesEmCache,
+  salvarCreditosEmCache,
   salvarProdutosEmCache,
 } from '../state/cacheSessao';
 import { colors } from '../../theme/colors';
@@ -35,14 +42,17 @@ import { GerenciarAtendimentosUseCase } from '../../domain/usecases/GerenciarAte
 import { AdicionarProdutoClienteUseCase } from '../../domain/usecases/AdicionarProdutoClienteUseCase';
 import { FinalizarContaUseCase } from '../../domain/usecases/FinalizarContaUseCase';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
+import { GerenciarCreditosUseCase } from '../../domain/usecases/GerenciarCreditosUseCase';
 
 interface TelaPrincipalProps {
   gerenciarAtendimentosUC: GerenciarAtendimentosUseCase;
   adicionarProdutoUC: AdicionarProdutoClienteUseCase;
   finalizarContaUC: FinalizarContaUseCase;
   controlarCardapioUC: ControlarCardapioEstoqueUseCase;
+  gerenciarCreditosUC: GerenciarCreditosUseCase;
   aoIrParaCardapio: () => void;
   aoIrParaPurrinha: () => void;
+  aoIrParaCreditos: () => void;
   aoSair: () => Promise<void>;
 }
 
@@ -51,12 +61,17 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   adicionarProdutoUC,
   finalizarContaUC,
   controlarCardapioUC,
+  gerenciarCreditosUC,
   aoIrParaCardapio,
   aoIrParaPurrinha,
+  aoIrParaCreditos,
   aoSair,
 }) => {
   const [clientesAtivos, setClientesAtivos] = useState<Cliente[]>(
     () => obterClientesEmCache() ?? []
+  );
+  const [creditosPorCliente, setCreditosPorCliente] = useState<ResumoCreditoCliente[]>(
+    () => obterCreditosEmCache() ?? []
   );
   const [carregandoInicial, setCarregandoInicial] = useState(
     () => obterClientesEmCache() === null
@@ -137,9 +152,12 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
   const carregarDadosIniciais = useCallback(async () => {
     try {
-      const [lista, todosProdutos] = await Promise.all([
+      const [lista, todosProdutos, listaCreditos] = await Promise.all([
         gerenciarAtendimentosUC.listarClientesAtivos(),
         controlarCardapioUC.listarCardapio(),
+        gerenciarCreditosUC
+          .listarCreditosPorCliente()
+          .catch(() => obterCreditosEmCache() ?? []),
       ]);
 
       if (!montadoRef.current) return;
@@ -147,6 +165,8 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       salvarClientesEmCache(lista);
       setClientesAtivos(lista);
       aplicarProdutosCarregados(todosProdutos);
+      salvarCreditosEmCache(listaCreditos);
+      setCreditosPorCliente(listaCreditos);
       setCarregandoInicial(false);
     } catch (erro: unknown) {
       const msg = erro instanceof Error ? erro.message : 'Falha ao carregar atendimentos.';
@@ -155,7 +175,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         Alert.alert('Erro', msg);
       }
     }
-  }, [gerenciarAtendimentosUC, controlarCardapioUC, aplicarProdutosCarregados]);
+  }, [gerenciarAtendimentosUC, controlarCardapioUC, gerenciarCreditosUC, aplicarProdutosCarregados]);
 
   useEffect(() => {
     let ativo = true;
@@ -163,9 +183,12 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
     const carregar = async () => {
       try {
-        const [lista, todosProdutos] = await Promise.all([
+        const [lista, todosProdutos, listaCreditos] = await Promise.all([
           gerenciarAtendimentosUC.listarClientesAtivos(),
           controlarCardapioUC.listarCardapio(),
+          gerenciarCreditosUC
+            .listarCreditosPorCliente()
+            .catch(() => obterCreditosEmCache() ?? []),
         ]);
 
         if (!ativo) return;
@@ -173,6 +196,8 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         salvarClientesEmCache(lista);
         setClientesAtivos(lista);
         aplicarProdutosCarregados(todosProdutos);
+        salvarCreditosEmCache(listaCreditos);
+        setCreditosPorCliente(listaCreditos);
       } catch (erro: unknown) {
         const msg = erro instanceof Error ? erro.message : 'Falha ao carregar atendimentos.';
         if (ativo) {
@@ -217,7 +242,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         timerDesfazerRef.current = null;
       }
     };
-  }, [gerenciarAtendimentosUC, controlarCardapioUC, aplicarProdutosCarregados]);
+  }, [gerenciarAtendimentosUC, controlarCardapioUC, gerenciarCreditosUC, aplicarProdutosCarregados]);
 
   useEffect(() => {
     clienteSelecionadoIdRef.current = clienteSelecionado?.getId() ?? null;
@@ -263,6 +288,17 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     try {
       await finalizarPendenciaImediatamente();
       aoIrParaPurrinha();
+    } finally {
+      if (montadoRef.current) setProcessando(false);
+    }
+  };
+
+  const handleNavegarParaCreditos = async () => {
+    if (processando) return;
+    setProcessando(true);
+    try {
+      await finalizarPendenciaImediatamente();
+      aoIrParaCreditos();
     } finally {
       if (montadoRef.current) setProcessando(false);
     }
@@ -600,13 +636,95 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     }
   };
 
+  const handleUsarCreditoDinheiro = async (
+    pedidoId: number,
+    creditoId: number,
+    valor: number
+  ) => {
+    try {
+      await gerenciarCreditosUC.usarCreditoDinheiroNaComanda(pedidoId, creditoId, valor);
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao abater com crédito.';
+      Alert.alert('Erro', msg);
+    }
+  };
+
+  const handleResgatarCreditoItem = async (creditoId: number, pedidoId: number) => {
+    try {
+      const res = await gerenciarCreditosUC.resgatarCreditoItem(creditoId, 1, pedidoId);
+      if (res.emitirAlertaEstoqueZerado && res.mensagemAlerta) {
+        Alert.alert('Aviso de Estoque', res.mensagemAlerta);
+      }
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao resgatar item de crédito.';
+      Alert.alert('Erro', msg);
+    }
+  };
+
+  const handleConverterItemEmCredito = async (
+    pedidoId: number,
+    itemId: number,
+    quantidade: number
+  ) => {
+    try {
+      const res = await gerenciarCreditosUC.converterItemComandaEmCredito(
+        pedidoId,
+        itemId,
+        quantidade
+      );
+      Alert.alert(
+        'Crédito Salvo',
+        `${quantidade}x ${res.produtoNome} guardado como crédito (${res.quantidadeDisponivel} un. disponíveis).`
+      );
+      if (clienteSelecionado) {
+        await atualizarClienteSelecionado(clienteSelecionado.getId());
+      }
+      await carregarDadosIniciais();
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao guardar item como crédito.';
+      Alert.alert('Atenção', msg);
+    }
+  };
+
   const handleNavegarPeloMenu = (destino: TelaApp) => {
     if (destino === 'CARDAPIO') {
       void handleNavegarParaCardapio();
     } else if (destino === 'PURRINHA') {
       void handleNavegarParaPurrinha();
+    } else if (destino === 'CREDITOS') {
+      void handleNavegarParaCreditos();
     }
   };
+
+  const qtdClientesComCredito = useMemo(
+    () => creditosPorCliente.filter((r) => r.temSaldoAtivo).length,
+    [creditosPorCliente]
+  );
+
+  const sugestoesClientesComCredito = useMemo(() => {
+    const ativosComCredito = creditosPorCliente.filter((r) => r.temSaldoAtivo);
+    const filtro = normalizarChaveCliente(nomeNovoCliente);
+    if (!filtro) return ativosComCredito.slice(0, 6);
+    return ativosComCredito
+      .filter((r) => r.chaveCliente.includes(filtro) && r.chaveCliente !== filtro)
+      .slice(0, 6);
+  }, [creditosPorCliente, nomeNovoCliente]);
+
+  const resumoCreditoSelecionado = useMemo(
+    () =>
+      clienteSelecionado
+        ? buscarResumoCreditoPorNome(creditosPorCliente, clienteSelecionado.getNome())
+        : null,
+    [creditosPorCliente, clienteSelecionado]
+  );
 
   return (
     <View style={styles.container}>
@@ -687,6 +805,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         telaAtual="PRINCIPAL"
         desabilitado={processando}
         qtdItensReposicao={qtdItensReposicao}
+        qtdClientesComCredito={qtdClientesComCredito}
         aoFechar={() => setMenuVisivel(false)}
         aoNavegar={handleNavegarPeloMenu}
         aoSair={handleConfirmarLogout}
@@ -736,6 +855,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
           renderItem={({ item }) => (
             <CardCliente
               cliente={item}
+              resumoCredito={buscarResumoCreditoPorNome(creditosPorCliente, item.getNome())}
               rotuloBotaoPurrinha={rotuloBotaoPurrinha}
               desabilitado={processando}
               aoClicarNoCard={handleClicarNoCard}
@@ -806,6 +926,22 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
                   void handleCriarCliente();
                 }}
               />
+              {sugestoesClientesComCredito.length > 0 && (
+                <View style={styles.blocoSugestoesNovo}>
+                  <Text style={styles.labelSugestoesNovo}>Clientes com crédito ativo:</Text>
+                  <View style={styles.chipsSugestoesNovo}>
+                    {sugestoesClientesComCredito.map((r) => (
+                      <TouchableOpacity
+                        key={r.chaveCliente}
+                        style={styles.chipSugestaoNovo}
+                        onPress={() => setNomeNovoCliente(r.clienteNome)}
+                      >
+                        <Text style={styles.textoChipSugestaoNovo}>💳 {r.clienteNome}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              )}
               <View style={styles.botoesModalNovo}>
                 <TouchableOpacity
                   style={[styles.botaoModal, styles.botaoCancelar]}
@@ -938,6 +1074,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         key={`${clienteSelecionado?.getId() ?? 'none'}-${modalDetalhesVisivel ? 'open' : 'closed'}`}
         visivel={modalDetalhesVisivel}
         cliente={clienteSelecionado}
+        resumoCredito={resumoCreditoSelecionado}
         produtosCardapio={produtosFiltrados}
         aoFecharModal={() => setModalDetalhesVisivel(false)}
         aoBuscarProduto={handleBuscarProduto}
@@ -946,6 +1083,9 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         aoRegistrarPagamentoParcial={handleRegistrarPagamentoParcial}
         aoEstornarPagamentoParcial={handleEstornarPagamentoParcial}
         aoEstornarRodadaPurrinha={handleEstornarRodadaPurrinha}
+        aoUsarCreditoDinheiro={handleUsarCreditoDinheiro}
+        aoResgatarCreditoItem={handleResgatarCreditoItem}
+        aoConverterItemEmCredito={handleConverterItemEmCredito}
         aoMarcarPagarDepois={handleMarcarPagarDepois}
         aoDesmarcarPagarDepois={handleDesmarcarPagarDepois}
         aoFinalizarConta={handleMarcarComoPago}
@@ -1214,8 +1354,35 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.textPrimary,
     backgroundColor: colors.surface,
-    marginBottom: 20,
+    marginBottom: 14,
     marginTop: 8,
+  },
+  blocoSugestoesNovo: {
+    marginBottom: 16,
+  },
+  labelSugestoesNovo: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 6,
+  },
+  chipsSugestoesNovo: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  chipSugestaoNovo: {
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: colors.successBorder,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  textoChipSugestaoNovo: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.success,
   },
   botoesModalNovo: {
     flexDirection: 'row',

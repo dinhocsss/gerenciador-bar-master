@@ -343,18 +343,12 @@ export class SupabaseClienteRepository implements IClienteRepository {
 
   public async estornarPagamentoParcial(pagamentoId: number): Promise<void> {
     const supabase = this.obterCliente();
-    const { data, error } = await supabase
-      .from('pagamentos_parciais')
-      .delete()
-      .eq('id', pagamentoId)
-      .select('id');
+    const { error } = await supabase.rpc('rpc_estornar_pagamento_parcial_seguro', {
+      p_pagamento_id: pagamentoId,
+    });
 
     if (error) {
       await lancarErroSupabase(supabase, error, 'Erro ao estornar pagamento parcial.');
-    }
-
-    if (!data || data.length === 0) {
-      throw new Error('Pagamento parcial não encontrado.');
     }
   }
 

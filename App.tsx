@@ -5,6 +5,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
 
 import { SupabaseClienteRepository } from './src/data/supabase/SupabaseClienteRepository';
+import { SupabaseCreditoRepository } from './src/data/supabase/SupabaseCreditoRepository';
 import { SupabaseProdutoRepository } from './src/data/supabase/SupabaseProdutoRepository';
 import {
   getSupabaseClient,
@@ -18,11 +19,13 @@ import { AdicionarProdutoClienteUseCase } from './src/domain/usecases/AdicionarP
 import { FinalizarContaUseCase } from './src/domain/usecases/FinalizarContaUseCase';
 import { ControlarCardapioEstoqueUseCase } from './src/domain/usecases/ControlarCardapioEstoqueUseCase';
 import { GerenciarPurrinhaUseCase } from './src/domain/usecases/GerenciarPurrinhaUseCase';
+import { GerenciarCreditosUseCase } from './src/domain/usecases/GerenciarCreditosUseCase';
 
 import { TelaLogin } from './src/presentation/screens/TelaLogin';
 import { TelaPrincipal } from './src/presentation/screens/TelaPrincipal';
 import { TelaCardapio } from './src/presentation/screens/TelaCardapio';
 import { TelaPurrinha } from './src/presentation/screens/TelaPurrinha';
+import { TelaCreditos } from './src/presentation/screens/TelaCreditos';
 import { TelaApp } from './src/presentation/components/MenuLateral';
 import { limparCacheSessao } from './src/presentation/state/cacheSessao';
 import { colors } from './src/theme/colors';
@@ -41,6 +44,7 @@ export default function App() {
   const dependencias = useMemo(() => {
     const clienteRepo = new SupabaseClienteRepository();
     const produtoRepo = new SupabaseProdutoRepository();
+    const creditoRepo = new SupabaseCreditoRepository();
 
     return {
       clienteRepo,
@@ -49,6 +53,7 @@ export default function App() {
       finalizarContaUC: new FinalizarContaUseCase(clienteRepo),
       controlarCardapioUC: new ControlarCardapioEstoqueUseCase(produtoRepo),
       gerenciarPurrinhaUC: new GerenciarPurrinhaUseCase(clienteRepo),
+      gerenciarCreditosUC: new GerenciarCreditosUseCase(creditoRepo),
     };
   }, []);
 
@@ -165,8 +170,10 @@ export default function App() {
               adicionarProdutoUC={dependencias.adicionarProdutoUC}
               finalizarContaUC={dependencias.finalizarContaUC}
               controlarCardapioUC={dependencias.controlarCardapioUC}
+              gerenciarCreditosUC={dependencias.gerenciarCreditosUC}
               aoIrParaCardapio={() => setTelaAtual('CARDAPIO')}
               aoIrParaPurrinha={() => setTelaAtual('PURRINHA')}
+              aoIrParaCreditos={() => setTelaAtual('CREDITOS')}
               aoSair={handleSair}
             />
           )}
@@ -182,6 +189,15 @@ export default function App() {
           {telaAtual === 'PURRINHA' && (
             <TelaPurrinha
               gerenciarPurrinhaUC={dependencias.gerenciarPurrinhaUC}
+              aoNavegar={(destino) => setTelaAtual(destino)}
+              aoSair={handleSair}
+            />
+          )}
+
+          {telaAtual === 'CREDITOS' && (
+            <TelaCreditos
+              gerenciarCreditosUC={dependencias.gerenciarCreditosUC}
+              controlarCardapioUC={dependencias.controlarCardapioUC}
               aoNavegar={(destino) => setTelaAtual(destino)}
               aoSair={handleSair}
             />

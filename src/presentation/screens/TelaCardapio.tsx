@@ -25,7 +25,11 @@ import {
   parsearInteiroSeguro,
 } from '../../domain/utils/moeda';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
-import { obterProdutosEmCache, salvarProdutosEmCache } from '../state/cacheSessao';
+import {
+  obterCreditosEmCache,
+  obterProdutosEmCache,
+  salvarProdutosEmCache,
+} from '../state/cacheSessao';
 import { colors } from '../../theme/colors';
 
 interface TelaCardapioProps {
@@ -309,6 +313,9 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
         visivel={menuVisivel}
         telaAtual="CARDAPIO"
         qtdItensReposicao={produtosParaRepor.length}
+        qtdClientesComCredito={
+          (obterCreditosEmCache() ?? []).filter((r) => r.temSaldoAtivo).length
+        }
         aoFechar={() => setMenuVisivel(false)}
         aoNavegar={aoNavegar}
         aoSair={handleConfirmarLogout}
