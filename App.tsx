@@ -27,6 +27,7 @@ import { TelaCardapio } from './src/presentation/screens/TelaCardapio';
 import { TelaPurrinha } from './src/presentation/screens/TelaPurrinha';
 import { TelaCreditos } from './src/presentation/screens/TelaCreditos';
 import { TelaApp } from './src/presentation/components/MenuLateral';
+import { SeloAmbienteDev } from './src/presentation/components/SeloAmbienteDev';
 import { limparCacheSessao } from './src/presentation/state/cacheSessao';
 import { colors } from './src/theme/colors';
 
@@ -163,6 +164,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={styles.containerTopoApp} edges={['top']}>
         <StatusBar style="dark" />
+        <SeloAmbienteDev variante="faixa" />
         <SafeAreaView style={styles.containerConteudoApp} edges={['left', 'right', 'bottom']}>
           {telaAtual === 'PRINCIPAL' && (
             <TelaPrincipal

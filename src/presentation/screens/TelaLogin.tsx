@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fazerLogin, traduzirErroAuth } from '../../data/supabase/authService';
 import { lerConfiguracaoSupabase } from '../../data/supabase/supabaseClient';
 import { LogoAmarelo } from '../components/LogoAmarelo';
+import { SeloAmbienteDev } from '../components/SeloAmbienteDev';
 import { colors } from '../../theme/colors';
 
 interface TelaLoginProps {
@@ -79,6 +80,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.card}>
+          <SeloAmbienteDev variante="selo" style={styles.containerSeloDev} />
           <LogoAmarelo tamanho={172} />
           <Text style={styles.subtitulo}>
             Faça login para acessar as comandas, o estoque e o placar da Purrinha.
@@ -193,6 +195,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     elevation: 2,
+  },
+  containerSeloDev: {
+    marginBottom: 8,
   },
   subtitulo: {
     fontSize: 13,

@@ -47,6 +47,14 @@ Regras de negócio críticas de conta única, fiado, Purrinha e promoções:
 - **Recálculo de promoções:** itens de consumo e rodadas de Purrinha **em aberto** recalculam automaticamente pelo preço/promoção atual do produto no cardápio; rodadas de contas já fechadas preservam o valor registrado (`valor_registrado`).
 - **Migrações seguras:** qualquer evolução no schema do PostgreSQL (`supabase/schema.sql`) ou SQLite deve ser idempotente/incremental, sem `DROP TABLE` nem perda de dados existentes.
 
+## Ambientes (`amarelo-dev` vs `amarelo-prod`) e Fluxo de Migrações
+
+- O projeto usa dois bancos Supabase isolados: **`amarelo-dev`** (desenvolvimento/testes) e **`amarelo-prod`** (produção do bar).
+- O arquivo `.env` local (ignorado no `.gitignore`) e o perfil EAS **`preview`** (`environment: "preview"`, `EXPO_PUBLIC_APP_ENV=development`) devem apontar sempre para `amarelo-dev`.
+- O perfil EAS **`production`** (`environment: "production"`, `EXPO_PUBLIC_APP_ENV=production`) gera o APK oficial apontando para `amarelo-prod`, sem exibir o selo visual `AMBIENTE DEV`.
+- Nunca coloque URLs ou chaves reais do Supabase em `eas.json`, `app.json` ou arquivos versionados no Git.
+- **Fluxo obrigatório de migrações SQL:** toda nova migração em `supabase/migrations/` deve ser aplicada e testada primeiro no **`amarelo-dev`**; só aplique no **`amarelo-prod`** após validação completa no app e backup prévio do banco de produção.
+
 ## Building with EAS
 
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `npx.cmd eas-cli@latest <command>` (or `bunx eas-cli <command>` in Bun projects); substitute that for bare `eas` in docs examples.

@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import { LogoAmarelo } from './LogoAmarelo';
+import { SeloAmbienteDev } from './SeloAmbienteDev';
 
 export type TelaApp = 'PRINCIPAL' | 'CARDAPIO' | 'PURRINHA' | 'CREDITOS';
 
@@ -89,6 +90,7 @@ export const MenuLateral: React.FC<MenuLateralProps> = ({
               <MaterialCommunityIcons name="close" size={22} color={colors.onPrimary} />
             </TouchableOpacity>
             <LogoAmarelo tamanho={132} />
+            <SeloAmbienteDev variante="selo" style={styles.containerSeloDev} />
           </View>
 
           <View style={styles.listaOpcoes}>
@@ -197,6 +199,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     alignItems: 'center',
     position: 'relative',
+  },
+  containerSeloDev: {
+    marginTop: 6,
   },
   botaoFechar: {
     position: 'absolute',

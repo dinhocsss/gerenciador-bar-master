@@ -12,6 +12,7 @@ import {
   Modal,
   TextInput,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,6 +25,7 @@ import {
 import { Produto } from '../../domain/entities/Produto';
 import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
 import { normalizarChaveCliente } from '../../domain/utils/clienteChave';
+import { filtrarEOrdenarComandas } from '../../domain/utils/comandasLista';
 import { formatarMoeda } from '../../domain/utils/moeda';
 import { CardCliente } from '../components/CardCliente';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
@@ -103,6 +105,8 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   const [processando, setProcessando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [menuVisivel, setMenuVisivel] = useState(false);
+  const [buscaAberta, setBuscaAberta] = useState(false);
+  const [termoBusca, setTermoBusca] = useState('');
   const insets = useSafeAreaInsets();
 
   const timerDesfazerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -110,6 +114,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   const clienteSelecionadoIdRef = useRef<number | null>(null);
   const modalDetalhesVisivelRef = useRef(false);
   const montadoRef = useRef(true);
+  const inputBuscaRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const atualizarClienteRecemPago = (cliente: Cliente | null) => {
     clienteRecemPagoRef.current = cliente;
@@ -336,6 +341,10 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       const novoCliente = await gerenciarAtendimentosUC.abrirAtendimento(nomeNovoCliente);
       setNomeNovoCliente('');
       setModalNovoClienteVisivel(false);
+      if (termoBusca.trim().length > 0) {
+        setTermoBusca('');
+        setBuscaAberta(false);
+      }
       setClientesAtivos((prev) => {
         const atualizada = [...prev, novoCliente];
         salvarClientesEmCache(atualizada);
@@ -352,6 +361,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
   const handleClicarNoCard = async (cliente: Cliente) => {
     if (processando) return;
+    Keyboard.dismiss();
     setClienteSelecionado(cliente);
     const produtosCache = obterProdutosEmCache();
     if (produtosCache) {
@@ -726,6 +736,38 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     [creditosPorCliente, clienteSelecionado]
   );
 
+  const clientesExibidos = useMemo(
+    () => filtrarEOrdenarComandas(clientesAtivos, termoBusca),
+    [clientesAtivos, termoBusca]
+  );
+
+  const buscaAtiva = buscaAberta || termoBusca.length > 0;
+  const temFiltroBusca = normalizarChaveCliente(termoBusca).length > 0;
+
+  const handleAlternarBusca = () => {
+    if (buscaAtiva) {
+      setTermoBusca('');
+      setBuscaAberta(false);
+      Keyboard.dismiss();
+      return;
+    }
+    setBuscaAberta(true);
+    setTimeout(() => {
+      inputBuscaRef.current?.focus();
+    }, 50);
+  };
+
+  const handleLimparBusca = () => {
+    setTermoBusca('');
+    inputBuscaRef.current?.focus();
+  };
+
+  const handleFecharBusca = () => {
+    setTermoBusca('');
+    setBuscaAberta(false);
+    Keyboard.dismiss();
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.barraSuperior}>
@@ -743,6 +785,16 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         </View>
 
         <View style={styles.botoesTopo}>
+          <TouchableOpacity
+            style={[styles.botaoIconeTopo, buscaAtiva && styles.botaoIconeTopoAtivo]}
+            disabled={processando}
+            onPress={handleAlternarBusca}
+            accessibilityLabel={buscaAtiva ? 'Fechar busca de comandas' : 'Buscar comanda por nome'}
+            hitSlop={4}
+          >
+            <MaterialCommunityIcons name="magnify" size={24} color={colors.onPrimary} />
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={styles.botaoIconeTopo}
             disabled={processando}
@@ -800,6 +852,53 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         </View>
       </View>
 
+      {buscaAtiva && (
+        <View style={styles.barraBusca}>
+          <View style={styles.caixaInputBusca}>
+            <MaterialCommunityIcons
+              name="magnify"
+              size={20}
+              color={colors.textSecondary}
+              style={styles.iconeInputBusca}
+            />
+            <TextInput
+              ref={inputBuscaRef}
+              style={styles.inputBusca}
+              placeholder="Buscar comanda por nome..."
+              placeholderTextColor={colors.textSecondary}
+              value={termoBusca}
+              onChangeText={setTermoBusca}
+              autoFocus={true}
+              autoCorrect={false}
+              returnKeyType="search"
+              onSubmitEditing={() => Keyboard.dismiss()}
+            />
+            {termoBusca.length > 0 && (
+              <TouchableOpacity
+                style={styles.botaoLimparBusca}
+                onPress={handleLimparBusca}
+                accessibilityLabel="Limpar busca"
+                hitSlop={8}
+              >
+                <MaterialCommunityIcons
+                  name="close-circle"
+                  size={20}
+                  color={colors.textSecondary}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+          <TouchableOpacity
+            style={styles.botaoFecharBusca}
+            onPress={handleFecharBusca}
+            accessibilityLabel="Fechar barra de busca"
+            hitSlop={6}
+          >
+            <Text style={styles.textoBotaoFecharBusca}>Fechar</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <MenuLateral
         visivel={menuVisivel}
         telaAtual="PRINCIPAL"
@@ -819,6 +918,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       ) : clientesAtivos.length === 0 ? (
         <ScrollView
           contentContainerStyle={styles.estadoVazio}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={atualizando}
@@ -836,11 +936,32 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
             Toque no botão &quot;+&quot; abaixo para iniciar o primeiro atendimento na rua ou puxe para atualizar.
           </Text>
         </ScrollView>
+      ) : clientesExibidos.length === 0 && temFiltroBusca ? (
+        <ScrollView
+          contentContainerStyle={styles.estadoVazio}
+          keyboardShouldPersistTaps="handled"
+        >
+          <MaterialCommunityIcons
+            name="magnify-close"
+            size={48}
+            color={colors.textSecondary}
+            style={styles.iconeBuscaVazia}
+          />
+          <Text style={styles.tituloVazio}>Nenhuma comanda encontrada</Text>
+          <Text style={styles.subtituloVazio}>
+            Não encontramos nenhum cliente com &quot;{termoBusca.trim()}&quot;.
+          </Text>
+          <TouchableOpacity style={styles.botaoLimparBuscaVazio} onPress={handleLimparBusca}>
+            <Text style={styles.textoBotaoLimparBuscaVazio}>Limpar busca</Text>
+          </TouchableOpacity>
+        </ScrollView>
       ) : (
         <FlatList
-          data={clientesAtivos}
+          data={clientesExibidos}
           keyExtractor={(item) => String(item.getId())}
           numColumns={2}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.listaCards}
           refreshControl={
             <RefreshControl
@@ -1133,6 +1254,68 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  botaoIconeTopoAtivo: {
+    backgroundColor: colors.primarySoft,
+  },
+  barraBusca: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  caixaInputBusca: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    height: 42,
+  },
+  iconeInputBusca: {
+    marginRight: 6,
+  },
+  inputBusca: {
+    flex: 1,
+    fontSize: 15,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+  },
+  botaoLimparBusca: {
+    paddingLeft: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  botaoFecharBusca: {
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+  },
+  textoBotaoFecharBusca: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  iconeBuscaVazia: {
+    marginBottom: 12,
+  },
+  botaoLimparBuscaVazio: {
+    marginTop: 16,
+    backgroundColor: colors.primary,
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  textoBotaoLimparBuscaVazio: {
+    color: colors.onPrimary,
+    fontSize: 14,
+    fontWeight: 'bold',
   },
   badgeReposicaoTopo: {
     position: 'absolute',

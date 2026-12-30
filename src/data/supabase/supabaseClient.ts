@@ -54,6 +54,19 @@ export function lerConfiguracaoSupabase(): ConfiguracaoSupabase {
   };
 }
 
+export function ehAmbienteDesenvolvimento(rawEnv?: string): boolean {
+  return typeof rawEnv === 'string' && rawEnv.trim().toLowerCase() === 'development';
+}
+
+/**
+ * Usa acesso estático direto a process.env.EXPO_PUBLIC_APP_ENV (requisito do Metro/Expo).
+ * Retorna true apenas quando configurado explicitamente como "development".
+ */
+export function isAmbienteDesenvolvimento(): boolean {
+  const rawEnv = process.env.EXPO_PUBLIC_APP_ENV;
+  return ehAmbienteDesenvolvimento(rawEnv);
+}
+
 let clienteSingleton: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient {
