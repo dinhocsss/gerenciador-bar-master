@@ -13,9 +13,7 @@ import {
   TextInput,
   Alert,
   Keyboard,
-  KeyboardAvoidingView,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Cliente } from '../../domain/entities/Cliente';
 import {
@@ -26,10 +24,15 @@ import { Produto } from '../../domain/entities/Produto';
 import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
 import { normalizarChaveCliente } from '../../domain/utils/clienteChave';
 import { filtrarEOrdenarComandas } from '../../domain/utils/comandasLista';
+import {
+  formatarResumoToastFechamento,
+  OpcoesFechamentoComExcedente,
+} from '../../domain/utils/fechamentoConta';
 import { formatarMoeda } from '../../domain/utils/moeda';
 import { CardCliente } from '../components/CardCliente';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
 import { ModalDetalhesCliente } from '../components/ModalDetalhesCliente';
+import { ModalFormularioTeclado } from '../components/ModalFormularioTeclado';
 import {
   obterClientesEmCache,
   obterCreditosEmCache,
@@ -45,6 +48,12 @@ import { AdicionarProdutoClienteUseCase } from '../../domain/usecases/AdicionarP
 import { FinalizarContaUseCase } from '../../domain/usecases/FinalizarContaUseCase';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
 import { GerenciarCreditosUseCase } from '../../domain/usecases/GerenciarCreditosUseCase';
+
+interface PendenciaFechamento {
+  cliente: Cliente;
+  movimentacaoIds: number[];
+  mensagemToast: string;
+}
 
 interface TelaPrincipalProps {
   gerenciarAtendimentosUC: GerenciarAtendimentosUseCase;
@@ -101,25 +110,24 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
   const [clientePerdedorPurrinha, setClientePerdedorPurrinha] = useState<Cliente | null>(null);
   const [opcoesComboPurrinha, setOpcoesComboPurrinha] = useState<Produto[]>([]);
 
-  const [clienteRecemPago, setClienteRecemPago] = useState<Cliente | null>(null);
+  const [pendenciaFechamento, setPendenciaFechamento] = useState<PendenciaFechamento | null>(null);
   const [processando, setProcessando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [menuVisivel, setMenuVisivel] = useState(false);
   const [buscaAberta, setBuscaAberta] = useState(false);
   const [termoBusca, setTermoBusca] = useState('');
-  const insets = useSafeAreaInsets();
 
   const timerDesfazerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clienteRecemPagoRef = useRef<Cliente | null>(null);
+  const pendenciaFechamentoRef = useRef<PendenciaFechamento | null>(null);
   const clienteSelecionadoIdRef = useRef<number | null>(null);
   const modalDetalhesVisivelRef = useRef(false);
   const montadoRef = useRef(true);
   const inputBuscaRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
-  const atualizarClienteRecemPago = (cliente: Cliente | null) => {
-    clienteRecemPagoRef.current = cliente;
+  const atualizarPendenciaFechamento = (pendencia: PendenciaFechamento | null) => {
+    pendenciaFechamentoRef.current = pendencia;
     if (montadoRef.current) {
-      setClienteRecemPago(cliente);
+      setPendenciaFechamento(pendencia);
     }
   };
 
@@ -129,11 +137,11 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
       timerDesfazerRef.current = null;
     }
 
-    const pendente = clienteRecemPagoRef.current;
+    const pendente = pendenciaFechamentoRef.current;
     if (pendente) {
-      atualizarClienteRecemPago(null);
+      atualizarPendenciaFechamento(null);
       try {
-        await finalizarContaUC.arquivarDefinitivamente(pendente.getPedido().getId());
+        await finalizarContaUC.arquivarDefinitivamente(pendente.cliente.getPedido().getId());
       } catch (erro: unknown) {
         const msg =
           erro instanceof Error ? erro.message : 'Falha ao arquivar conta finalizada.';
@@ -582,6 +590,27 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     }
   };
 
+  const iniciarTimerArquivamento = (pedidoId: number) => {
+    timerDesfazerRef.current = setTimeout(() => {
+      void (async () => {
+        try {
+          await finalizarContaUC.arquivarDefinitivamente(pedidoId);
+        } catch (erro: unknown) {
+          const msg =
+            erro instanceof Error ? erro.message : 'Erro ao arquivar comanda.';
+          if (montadoRef.current) {
+            Alert.alert('Erro', msg);
+          }
+        } finally {
+          timerDesfazerRef.current = null;
+          if (pendenciaFechamentoRef.current?.cliente.getPedido().getId() === pedidoId) {
+            atualizarPendenciaFechamento(null);
+          }
+        }
+      })();
+    }, 5000);
+  };
+
   const handleMarcarComoPago = async (cliente: Cliente) => {
     if (processando) return;
     setProcessando(true);
@@ -590,32 +619,18 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
 
       const pedidoId = cliente.getPedido().getId();
       await finalizarContaUC.concluirPagamento(pedidoId);
-      atualizarClienteRecemPago(cliente);
+      atualizarPendenciaFechamento({
+        cliente,
+        movimentacaoIds: [],
+        mensagemToast: `Conta de "${cliente.getNome()}" finalizada.`,
+      });
       setClientesAtivos((prev) => {
         const atualizada = prev.filter((c) => c.getPedido().getId() !== pedidoId);
         salvarClientesEmCache(atualizada);
         return atualizada;
       });
       void carregarDadosIniciais();
-
-      timerDesfazerRef.current = setTimeout(() => {
-        void (async () => {
-          try {
-            await finalizarContaUC.arquivarDefinitivamente(pedidoId);
-          } catch (erro: unknown) {
-            const msg =
-              erro instanceof Error ? erro.message : 'Erro ao arquivar comanda.';
-            if (montadoRef.current) {
-              Alert.alert('Erro', msg);
-            }
-          } finally {
-            timerDesfazerRef.current = null;
-            if (clienteRecemPagoRef.current?.getPedido().getId() === pedidoId) {
-              atualizarClienteRecemPago(null);
-            }
-          }
-        })();
-      }, 5000);
+      iniciarTimerArquivamento(pedidoId);
     } catch (erro: unknown) {
       const msg = erro instanceof Error ? erro.message : 'Erro ao finalizar conta.';
       Alert.alert('Erro', msg);
@@ -624,8 +639,40 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
     }
   };
 
+  const handleFecharContaComExcedente = async (
+    cliente: Cliente,
+    opcoes: OpcoesFechamentoComExcedente
+  ) => {
+    if (processando) return;
+    setProcessando(true);
+    try {
+      await finalizarPendenciaImediatamente();
+
+      const pedidoId = cliente.getPedido().getId();
+      const resultado = await finalizarContaUC.fecharContaComExcedente(pedidoId, opcoes);
+      atualizarPendenciaFechamento({
+        cliente,
+        movimentacaoIds: resultado.movimentacaoIds,
+        mensagemToast: formatarResumoToastFechamento(cliente.getNome(), resultado),
+      });
+      setClientesAtivos((prev) => {
+        const atualizada = prev.filter((c) => c.getPedido().getId() !== pedidoId);
+        salvarClientesEmCache(atualizada);
+        return atualizada;
+      });
+      void carregarDadosIniciais();
+      iniciarTimerArquivamento(pedidoId);
+    } catch (erro: unknown) {
+      const msg = erro instanceof Error ? erro.message : 'Erro ao finalizar conta.';
+      Alert.alert('Erro', msg);
+      throw erro;
+    } finally {
+      if (montadoRef.current) setProcessando(false);
+    }
+  };
+
   const handleDesfazerPagamento = async () => {
-    const pendente = clienteRecemPagoRef.current;
+    const pendente = pendenciaFechamentoRef.current;
     if (!pendente || processando) return;
 
     setProcessando(true);
@@ -635,8 +682,13 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         timerDesfazerRef.current = null;
       }
 
-      await finalizarContaUC.desfazerPagamento(pendente.getPedido().getId());
-      atualizarClienteRecemPago(null);
+      const pedidoId = pendente.cliente.getPedido().getId();
+      if (pendente.movimentacaoIds.length > 0) {
+        await finalizarContaUC.desfazerFechamento(pedidoId, pendente.movimentacaoIds);
+      } else {
+        await finalizarContaUC.desfazerPagamento(pedidoId);
+      }
+      atualizarPendenciaFechamento(null);
       await carregarDadosIniciais();
     } catch (erro: unknown) {
       const msg = erro instanceof Error ? erro.message : 'Erro ao desfazer pagamento.';
@@ -987,10 +1039,10 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         />
       )}
 
-      {clienteRecemPago && (
+      {pendenciaFechamento && (
         <View style={styles.barraDesfazer}>
-          <Text style={styles.textoDesfazer} numberOfLines={1}>
-            Conta de &quot;{clienteRecemPago.getNome()}&quot; finalizada.
+          <Text style={styles.textoDesfazer} numberOfLines={2}>
+            {pendenciaFechamento.mensagemToast}
           </Text>
           <TouchableOpacity
             onPress={handleDesfazerPagamento}
@@ -1011,88 +1063,69 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         <Text style={styles.iconeMais}>+</Text>
       </TouchableOpacity>
 
-      <Modal
-        visible={modalNovoClienteVisivel}
-        transparent={true}
-        animationType="fade"
-        statusBarTranslucent={true}
-        onRequestClose={() => {
+      <ModalFormularioTeclado
+        visivel={modalNovoClienteVisivel}
+        variante="centralizado"
+        aoSolicitarFechar={() => {
           if (!processando) setModalNovoClienteVisivel(false);
         }}
       >
-        <KeyboardAvoidingView style={styles.fundoModalTeclado} behavior="padding">
-          <ScrollView
-            style={styles.scrollModal}
-            contentContainerStyle={[
-              styles.scrollModalNovo,
-              {
-                paddingTop: insets.top + 20,
-                paddingBottom: Math.max(insets.bottom, 20),
-              },
-            ]}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.caixaModalNovo}>
-              <Text style={styles.tituloModalNovo}>Novo Atendimento</Text>
-              <TextInput
-                style={styles.inputNomeCliente}
-                placeholder="Nome do cliente (ex: João, Mesa Calçada)"
-                placeholderTextColor={colors.textSecondary}
-                value={nomeNovoCliente}
-                onChangeText={setNomeNovoCliente}
-                autoFocus={true}
-                returnKeyType="done"
-                onSubmitEditing={() => {
-                  void handleCriarCliente();
-                }}
-              />
-              {sugestoesClientesComCredito.length > 0 && (
-                <View style={styles.blocoSugestoesNovo}>
-                  <Text style={styles.labelSugestoesNovo}>Clientes com crédito ativo:</Text>
-                  <View style={styles.chipsSugestoesNovo}>
-                    {sugestoesClientesComCredito.map((r) => (
-                      <TouchableOpacity
-                        key={r.chaveCliente}
-                        style={styles.chipSugestaoNovo}
-                        onPress={() => setNomeNovoCliente(r.clienteNome)}
-                      >
-                        <Text style={styles.textoChipSugestaoNovo}>💳 {r.clienteNome}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-              )}
-              <View style={styles.botoesModalNovo}>
+        <Text style={styles.tituloModalNovo}>Novo Atendimento</Text>
+        <TextInput
+          style={styles.inputNomeCliente}
+          placeholder="Nome do cliente (ex: João, Mesa Calçada)"
+          placeholderTextColor={colors.textSecondary}
+          value={nomeNovoCliente}
+          onChangeText={setNomeNovoCliente}
+          autoFocus={true}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            void handleCriarCliente();
+          }}
+        />
+        {sugestoesClientesComCredito.length > 0 && (
+          <View style={styles.blocoSugestoesNovo}>
+            <Text style={styles.labelSugestoesNovo}>Clientes com crédito ativo:</Text>
+            <View style={styles.chipsSugestoesNovo}>
+              {sugestoesClientesComCredito.map((r) => (
                 <TouchableOpacity
-                  style={[styles.botaoModal, styles.botaoCancelar]}
-                  disabled={processando}
-                  onPress={() => {
-                    setNomeNovoCliente('');
-                    setModalNovoClienteVisivel(false);
-                  }}
+                  key={r.chaveCliente}
+                  style={styles.chipSugestaoNovo}
+                  onPress={() => setNomeNovoCliente(r.clienteNome)}
                 >
-                  <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
+                  <Text style={styles.textoChipSugestaoNovo}>💳 {r.clienteNome}</Text>
                 </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.botaoModal,
-                    styles.botaoSalvar,
-                    processando && styles.botaoDesabilitado,
-                  ]}
-                  disabled={processando}
-                  onPress={handleCriarCliente}
-                >
-                  <Text style={styles.textoBotaoSalvar}>
-                    {processando ? 'ABRINDO...' : 'ABRIR CONTA'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              ))}
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
+          </View>
+        )}
+        <View style={styles.botoesModalNovo}>
+          <TouchableOpacity
+            style={[styles.botaoModal, styles.botaoCancelar]}
+            disabled={processando}
+            onPress={() => {
+              setNomeNovoCliente('');
+              setModalNovoClienteVisivel(false);
+            }}
+          >
+            <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.botaoModal,
+              styles.botaoSalvar,
+              processando && styles.botaoDesabilitado,
+            ]}
+            disabled={processando}
+            onPress={handleCriarCliente}
+          >
+            <Text style={styles.textoBotaoSalvar}>
+              {processando ? 'ABRINDO...' : 'ABRIR CONTA'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ModalFormularioTeclado>
 
       <Modal
         visible={modalPurrinhaVisivel}
@@ -1210,6 +1243,7 @@ export const TelaPrincipal: React.FC<TelaPrincipalProps> = ({
         aoMarcarPagarDepois={handleMarcarPagarDepois}
         aoDesmarcarPagarDepois={handleDesmarcarPagarDepois}
         aoFinalizarConta={handleMarcarComoPago}
+        aoFecharContaComExcedente={handleFecharContaComExcedente}
       />
     </View>
   );
@@ -1570,9 +1604,13 @@ const styles = StyleSheet.create({
   botoesModalNovo: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    flexShrink: 0,
     gap: 12,
   },
   botaoModal: {
+    minHeight: 42,
+    flexShrink: 0,
+    justifyContent: 'center',
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 8,

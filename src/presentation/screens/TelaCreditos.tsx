@@ -12,7 +12,6 @@ import {
   Modal,
   TextInput,
   Alert,
-  KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -28,6 +27,7 @@ import { normalizarChaveCliente } from '../../domain/utils/clienteChave';
 import { formatarDataCurta } from '../../domain/utils/datas';
 import { formatarMoeda, parsearDecimalSeguro } from '../../domain/utils/moeda';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
+import { ModalFormularioTeclado } from '../components/ModalFormularioTeclado';
 import {
   obterClientesEmCache,
   obterCreditosEmCache,
@@ -429,6 +429,7 @@ export const TelaCreditos: React.FC<TelaCreditosProps> = ({
       ) : resumosFiltrados.length === 0 ? (
         <ScrollView
           contentContainerStyle={styles.estadoVazio}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={atualizando}
@@ -452,6 +453,8 @@ export const TelaCreditos: React.FC<TelaCreditosProps> = ({
         <FlatList
           data={resumosFiltrados}
           keyExtractor={(item) => item.chaveCliente}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.lista}
           refreshControl={
             <RefreshControl
@@ -542,184 +545,165 @@ export const TelaCreditos: React.FC<TelaCreditosProps> = ({
         <Text style={styles.iconeMais}>+</Text>
       </TouchableOpacity>
 
-      <Modal
-        visible={modalNovoVisivel}
-        transparent={true}
-        animationType="fade"
-        statusBarTranslucent={true}
-        onRequestClose={() => {
+      <ModalFormularioTeclado
+        visivel={modalNovoVisivel}
+        variante="centralizado"
+        aoSolicitarFechar={() => {
           if (!processando) setModalNovoVisivel(false);
         }}
       >
-        <KeyboardAvoidingView style={styles.fundoModal} behavior="padding">
-          <ScrollView
-            style={styles.scrollModalView}
-            contentContainerStyle={[
-              styles.scrollModal,
-              {
-                paddingTop: insets.top + 20,
-                paddingBottom: Math.max(insets.bottom, 24),
-              },
-            ]}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+        <Text style={styles.tituloModal}>Novo Crédito</Text>
+
+        <View style={styles.abasContainer}>
+          <TouchableOpacity
+            style={[styles.aba, abaNovo === 'DINHEIRO' && styles.abaAtiva]}
+            onPress={() => setAbaNovo('DINHEIRO')}
           >
-            <View style={styles.caixaModal}>
-              <Text style={styles.tituloModal}>Novo Crédito</Text>
+            <Text style={[styles.textoAba, abaNovo === 'DINHEIRO' && styles.textoAbaAtiva]}>
+              💵 DINHEIRO (R$)
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.aba, abaNovo === 'ITEM' && styles.abaAtiva]}
+            onPress={() => setAbaNovo('ITEM')}
+          >
+            <Text style={[styles.textoAba, abaNovo === 'ITEM' && styles.textoAbaAtiva]}>
+              🍺 ITEM (UNIDADES)
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-              <View style={styles.abasContainer}>
-                <TouchableOpacity
-                  style={[styles.aba, abaNovo === 'DINHEIRO' && styles.abaAtiva]}
-                  onPress={() => setAbaNovo('DINHEIRO')}
-                >
-                  <Text style={[styles.textoAba, abaNovo === 'DINHEIRO' && styles.textoAbaAtiva]}>
-                    💵 DINHEIRO (R$)
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.aba, abaNovo === 'ITEM' && styles.abaAtiva]}
-                  onPress={() => setAbaNovo('ITEM')}
-                >
-                  <Text style={[styles.textoAba, abaNovo === 'ITEM' && styles.textoAbaAtiva]}>
-                    🍺 ITEM (UNIDADES)
-                  </Text>
-                </TouchableOpacity>
-              </View>
+        <Text style={styles.labelInput}>Nome do Cliente</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Ex: Gustavo"
+          placeholderTextColor={colors.textSecondary}
+          value={nomeClienteInput}
+          onChangeText={setNomeClienteInput}
+        />
 
-              <Text style={styles.labelInput}>Nome do Cliente</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: Gustavo"
-                placeholderTextColor={colors.textSecondary}
-                value={nomeClienteInput}
-                onChangeText={setNomeClienteInput}
-              />
+        {nomesSugeridos.length > 0 && (
+          <View style={styles.chipsSugestao}>
+            {nomesSugeridos.map((nomeSug) => (
+              <TouchableOpacity
+                key={nomeSug}
+                style={styles.chipSugestao}
+                onPress={() => setNomeClienteInput(nomeSug)}
+              >
+                <Text style={styles.textoChipSugestao}>{nomeSug}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
 
-              {nomesSugeridos.length > 0 && (
-                <View style={styles.chipsSugestao}>
-                  {nomesSugeridos.map((nomeSug) => (
+        {abaNovo === 'DINHEIRO' ? (
+          <>
+            <Text style={styles.labelInput}>Valor deixado em crédito (R$)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex: 50,00"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="decimal-pad"
+              value={valorDinheiroTexto}
+              onChangeText={setValorDinheiroTexto}
+            />
+          </>
+        ) : (
+          <>
+            <Text style={styles.labelInput}>Produto</Text>
+            {produtos.length === 0 ? (
+              <Text style={styles.avisoSemProdutos}>
+                Cadastre produtos no Cardápio antes de criar crédito de item.
+              </Text>
+            ) : (
+              <ScrollView
+                horizontal={true}
+                showsHorizontalScrollIndicator={false}
+                style={styles.listaProdutosH}
+                contentContainerStyle={styles.listaProdutosHConteudo}
+                keyboardShouldPersistTaps="handled"
+              >
+                {produtos.map((prod) => {
+                  const sel = produtoSelecionado?.getId() === prod.getId();
+                  return (
                     <TouchableOpacity
-                      key={nomeSug}
-                      style={styles.chipSugestao}
-                      onPress={() => setNomeClienteInput(nomeSug)}
+                      key={String(prod.getId())}
+                      style={[styles.chipProduto, sel && styles.chipProdutoAtivo]}
+                      onPress={() => setProdutoSelecionado(prod)}
                     >
-                      <Text style={styles.textoChipSugestao}>{nomeSug}</Text>
+                      <Text
+                        style={[
+                          styles.textoChipProduto,
+                          sel && styles.textoChipProdutoAtivo,
+                        ]}
+                      >
+                        {prod.getNome()}
+                      </Text>
                     </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+                  );
+                })}
+              </ScrollView>
+            )}
 
-              {abaNovo === 'DINHEIRO' ? (
-                <>
-                  <Text style={styles.labelInput}>Valor deixado em crédito (R$)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Ex: 50,00"
-                    placeholderTextColor={colors.textSecondary}
-                    keyboardType="decimal-pad"
-                    value={valorDinheiroTexto}
-                    onChangeText={setValorDinheiroTexto}
-                  />
-                </>
-              ) : (
-                <>
-                  <Text style={styles.labelInput}>Produto</Text>
-                  {produtos.length === 0 ? (
-                    <Text style={styles.avisoSemProdutos}>
-                      Cadastre produtos no Cardápio antes de criar crédito de item.
-                    </Text>
-                  ) : (
-                    <ScrollView
-                      horizontal={true}
-                      showsHorizontalScrollIndicator={false}
-                      style={styles.listaProdutosH}
-                      contentContainerStyle={styles.listaProdutosHConteudo}
-                      keyboardShouldPersistTaps="handled"
-                    >
-                      {produtos.map((prod) => {
-                        const sel = produtoSelecionado?.getId() === prod.getId();
-                        return (
-                          <TouchableOpacity
-                            key={String(prod.getId())}
-                            style={[styles.chipProduto, sel && styles.chipProdutoAtivo]}
-                            onPress={() => setProdutoSelecionado(prod)}
-                          >
-                            <Text
-                              style={[
-                                styles.textoChipProduto,
-                                sel && styles.textoChipProdutoAtivo,
-                              ]}
-                            >
-                              {prod.getNome()}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </ScrollView>
-                  )}
-
-                  <View style={styles.painelQtd}>
-                    <Text style={styles.labelQtd}>Quantidade de unidades:</Text>
-                    <View style={styles.controlesQtd}>
-                      <TouchableOpacity
-                        style={styles.botaoQtd}
-                        onPress={() => setQtdItemNovo((q) => Math.max(1, q - 1))}
-                      >
-                        <Text style={styles.textoBotaoQtd}>−</Text>
-                      </TouchableOpacity>
-                      <Text style={styles.valorQtd}>{qtdItemNovo}</Text>
-                      <TouchableOpacity
-                        style={styles.botaoQtd}
-                        onPress={() => setQtdItemNovo((q) => q + 1)}
-                      >
-                        <Text style={styles.textoBotaoQtd}>+</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                  <Text style={styles.notaEstoque}>
-                    O estoque físico da geladeira só será baixado quando o cliente resgatar o item.
-                  </Text>
-                </>
-              )}
-
-              <Text style={styles.labelInput}>Observação (Opcional)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: Pagou promo de 3 e bebeu 1"
-                placeholderTextColor={colors.textSecondary}
-                value={observacaoTexto}
-                onChangeText={setObservacaoTexto}
-              />
-
-              <View style={styles.botoesModal}>
+            <View style={styles.painelQtd}>
+              <Text style={styles.labelQtd}>Quantidade de unidades:</Text>
+              <View style={styles.controlesQtd}>
                 <TouchableOpacity
-                  style={[styles.botaoModal, styles.botaoCancelar]}
-                  disabled={processando}
-                  onPress={() => setModalNovoVisivel(false)}
+                  style={styles.botaoQtd}
+                  onPress={() => setQtdItemNovo((q) => Math.max(1, q - 1))}
                 >
-                  <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
+                  <Text style={styles.textoBotaoQtd}>−</Text>
                 </TouchableOpacity>
-
+                <Text style={styles.valorQtd}>{qtdItemNovo}</Text>
                 <TouchableOpacity
-                  style={[
-                    styles.botaoModal,
-                    styles.botaoSalvar,
-                    processando && styles.botaoDesabilitado,
-                  ]}
-                  disabled={processando}
-                  onPress={() => {
-                    void handleSalvarNovoCredito();
-                  }}
+                  style={styles.botaoQtd}
+                  onPress={() => setQtdItemNovo((q) => q + 1)}
                 >
-                  <Text style={styles.textoBotaoSalvar}>
-                    {processando ? 'SALVANDO...' : 'SALVAR'}
-                  </Text>
+                  <Text style={styles.textoBotaoQtd}>+</Text>
                 </TouchableOpacity>
               </View>
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
+            <Text style={styles.notaEstoque}>
+              O estoque físico da geladeira só será baixado quando o cliente resgatar o item.
+            </Text>
+          </>
+        )}
+
+        <Text style={styles.labelInput}>Observação (Opcional)</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Ex: Pagou promo de 3 e bebeu 1"
+          placeholderTextColor={colors.textSecondary}
+          value={observacaoTexto}
+          onChangeText={setObservacaoTexto}
+        />
+
+        <View style={styles.botoesModal}>
+          <TouchableOpacity
+            style={[styles.botaoModal, styles.botaoCancelar]}
+            disabled={processando}
+            onPress={() => setModalNovoVisivel(false)}
+          >
+            <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.botaoModal,
+              styles.botaoSalvar,
+              processando && styles.botaoDesabilitado,
+            ]}
+            disabled={processando}
+            onPress={() => {
+              void handleSalvarNovoCredito();
+            }}
+          >
+            <Text style={styles.textoBotaoSalvar}>
+              {processando ? 'SALVANDO...' : 'SALVAR'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ModalFormularioTeclado>
 
       <Modal
         visible={resumoHistoricoAtual !== null}

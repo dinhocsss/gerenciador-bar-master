@@ -10,6 +10,13 @@ import {
   IClienteRepository,
   ResultadoMovimentacaoEstoque,
 } from '../../domain/repositories/IClienteRepository';
+import { normalizarChaveCliente } from '../../domain/utils/clienteChave';
+import {
+  calcularPrecoParaQuantidade,
+  OpcoesFechamentoComExcedente,
+  ResultadoFechamentoConta,
+} from '../../domain/utils/fechamentoConta';
+import { arredondarMoeda } from '../../domain/utils/moeda';
 
 interface ClientePedidoRow {
   cliente_id: number;
@@ -68,6 +75,7 @@ interface ProdutoRow {
   quantidade_estoque: number;
   qtd_promocao: number;
   preco_promocao: number;
+  estoque_minimo?: number;
 }
 
 export type { ResultadoMovimentacaoEstoque };
@@ -764,6 +772,293 @@ export class ClienteRepository implements IClienteRepository {
       statusNumerico,
       pedidoId,
     ]);
+  }
+
+  public async fecharContaComExcedente(
+    pedidoId: number,
+    opcoes: OpcoesFechamentoComExcedente
+  ): Promise<ResultadoFechamentoConta> {
+    return await executarEmTransacao(async (db) => {
+      const comanda = await db.getFirstAsync<{
+        cliente_nome: string;
+        data: string;
+        status_pagamento: number;
+      }>(
+        `
+        SELECT c.nome AS cliente_nome, p.data AS data, p.status_pagamento AS status_pagamento
+        FROM clientes c
+        INNER JOIN pedidos p ON p.id = c.pedido_id
+        WHERE c.pedido_id = ?
+        `,
+        [pedidoId]
+      );
+
+      if (!comanda || comanda.status_pagamento === 1) {
+        throw new Error('Comanda não encontrada ou já finalizada.');
+      }
+
+      const saldoComanda = await this.calcularSaldoRestanteNoBanco(db, pedidoId, comanda.data);
+      const valorRecebido = arredondarMoeda(opcoes.valorRecebido);
+
+      if (!Number.isFinite(valorRecebido) || valorRecebido < saldoComanda) {
+        throw new Error(
+          'O valor recebido é menor que o saldo restante da comanda. Use pagamento parcial.'
+        );
+      }
+
+      const excedente = arredondarMoeda(valorRecebido - saldoComanda);
+      const modo = opcoes.modoExcedente;
+      const destinoResto = opcoes.destinoResto ?? 'TROCO_FISICO';
+      const agoraIso = new Date().toISOString();
+      const movimentacaoIds: number[] = [];
+
+      let creditoDinheiroValor = 0;
+      let creditoItemQuantidade = 0;
+      let creditoItemProdutoNome: string | null = null;
+      let trocoFisico = 0;
+
+      await db.runAsync('UPDATE pedidos SET status_pagamento = 1 WHERE id = ?', [pedidoId]);
+
+      if (excedente <= 0 || modo === 'NENHUM' || modo === 'TROCO_FISICO') {
+        trocoFisico = excedente;
+        return {
+          pedidoId,
+          saldoQuitado: saldoComanda,
+          excedente,
+          creditoDinheiroValor,
+          creditoItemQuantidade,
+          creditoItemProdutoNome,
+          trocoFisico,
+          movimentacaoIds,
+        };
+      }
+
+      const chave = normalizarChaveCliente(comanda.cliente_nome);
+
+      const adicionarSaldoDinheiro = async (valor: number, observacao: string) => {
+        const existente = await db.getFirstAsync<{ id: number; saldo_valor: number }>(
+          "SELECT id, saldo_valor FROM creditos WHERE chave_cliente = ? AND tipo = 'DINHEIRO'",
+          [chave]
+        );
+
+        let creditoId: number;
+        if (existente) {
+          creditoId = existente.id;
+          await db.runAsync(
+            'UPDATE creditos SET saldo_valor = ?, cliente_nome = ?, atualizado_em = ? WHERE id = ?',
+            [arredondarMoeda(existente.saldo_valor + valor), comanda.cliente_nome, agoraIso, creditoId]
+          );
+        } else {
+          const ins = await db.runAsync(
+            `INSERT INTO creditos
+              (chave_cliente, cliente_nome, tipo, saldo_valor, produto_id, produto_nome, quantidade_disponivel, criado_em, atualizado_em)
+             VALUES (?, ?, 'DINHEIRO', ?, NULL, NULL, 0, ?, ?)`,
+            [chave, comanda.cliente_nome, valor, agoraIso, agoraIso]
+          );
+          creditoId = ins.lastInsertRowId;
+        }
+
+        const movIns = await db.runAsync(
+          `INSERT INTO movimentacoes_credito
+            (credito_id, tipo_movimentacao, valor, quantidade, estoque_movimentado, pedido_id, observacao, estornada, data)
+           VALUES (?, 'ADICAO_DINHEIRO', ?, 0, 0, ?, ?, 0, ?)`,
+          [creditoId, valor, pedidoId, observacao, agoraIso]
+        );
+        movimentacaoIds.push(movIns.lastInsertRowId);
+      };
+
+      if (modo === 'CREDITO_DINHEIRO') {
+        await adicionarSaldoDinheiro(excedente, 'Troco do fechamento da comanda');
+        creditoDinheiroValor = excedente;
+        trocoFisico = 0;
+      } else if (modo === 'CREDITO_ITEM') {
+        if (!opcoes.produtoId) {
+          throw new Error('Selecione o produto para converter o excedente em crédito de item.');
+        }
+        const qtdItem = opcoes.quantidadeItem ?? 0;
+        if (!Number.isInteger(qtdItem) || qtdItem <= 0) {
+          throw new Error('Informe uma quantidade válida maior que zero para o crédito de item.');
+        }
+
+        const prodRow = await db.getFirstAsync<ProdutoRow>(
+          'SELECT * FROM produtos WHERE id = ?',
+          [opcoes.produtoId]
+        );
+        if (!prodRow) {
+          throw new Error('Produto selecionado não foi encontrado no cardápio.');
+        }
+
+        const produto = new Produto(
+          prodRow.id,
+          prodRow.nome,
+          prodRow.preco,
+          prodRow.quantidade_estoque,
+          prodRow.qtd_promocao || 0,
+          prodRow.preco_promocao || 0,
+          prodRow.estoque_minimo || 0
+        );
+
+        const valorItens = calcularPrecoParaQuantidade(produto, qtdItem);
+        if (valorItens <= 0) {
+          throw new Error(
+            'O produto selecionado precisa ter preço maior que zero para conversão de crédito.'
+          );
+        }
+        if (valorItens > excedente) {
+          throw new Error('O valor das unidades selecionadas ultrapassa o excedente disponível.');
+        }
+
+        const resto = arredondarMoeda(excedente - valorItens);
+
+        // Estoque físico da geladeira permanece intacto até o resgate.
+        const existenteItem = await db.getFirstAsync<{ id: number; quantidade_disponivel: number }>(
+          "SELECT id, quantidade_disponivel FROM creditos WHERE chave_cliente = ? AND tipo = 'ITEM' AND produto_id = ?",
+          [chave, produto.getId()]
+        );
+
+        let creditoItemId: number;
+        if (existenteItem) {
+          creditoItemId = existenteItem.id;
+          await db.runAsync(
+            'UPDATE creditos SET quantidade_disponivel = ?, cliente_nome = ?, produto_nome = ?, atualizado_em = ? WHERE id = ?',
+            [
+              existenteItem.quantidade_disponivel + qtdItem,
+              comanda.cliente_nome,
+              produto.getNome(),
+              agoraIso,
+              creditoItemId,
+            ]
+          );
+        } else {
+          const ins = await db.runAsync(
+            `INSERT INTO creditos
+              (chave_cliente, cliente_nome, tipo, saldo_valor, produto_id, produto_nome, quantidade_disponivel, criado_em, atualizado_em)
+             VALUES (?, ?, 'ITEM', 0, ?, ?, ?, ?, ?)`,
+            [chave, comanda.cliente_nome, produto.getId(), produto.getNome(), qtdItem, agoraIso, agoraIso]
+          );
+          creditoItemId = ins.lastInsertRowId;
+        }
+
+        const movItem = await db.runAsync(
+          `INSERT INTO movimentacoes_credito
+            (credito_id, tipo_movimentacao, valor, quantidade, estoque_movimentado, pedido_id, observacao, estornada, data)
+           VALUES (?, 'ADICAO_ITEM', 0, ?, 0, ?, 'Troco do fechamento da comanda', 0, ?)`,
+          [creditoItemId, qtdItem, pedidoId, agoraIso]
+        );
+        movimentacaoIds.push(movItem.lastInsertRowId);
+        creditoItemQuantidade = qtdItem;
+        creditoItemProdutoNome = produto.getNome();
+
+        if (resto > 0 && destinoResto === 'CREDITO_DINHEIRO') {
+          await adicionarSaldoDinheiro(resto, 'Resto do troco do fechamento da comanda');
+          creditoDinheiroValor = resto;
+          trocoFisico = 0;
+        } else {
+          trocoFisico = resto;
+        }
+      }
+
+      return {
+        pedidoId,
+        saldoQuitado: saldoComanda,
+        excedente,
+        creditoDinheiroValor,
+        creditoItemQuantidade,
+        creditoItemProdutoNome,
+        trocoFisico,
+        movimentacaoIds,
+      };
+    });
+  }
+
+  public async desfazerFechamentoConta(
+    pedidoId: number,
+    movimentacaoIds?: number[]
+  ): Promise<void> {
+    await executarEmTransacao(async (db) => {
+      const pedido = await db.getFirstAsync<{ id: number }>('SELECT id FROM pedidos WHERE id = ?', [
+        pedidoId,
+      ]);
+      if (!pedido) {
+        throw new Error('Esta comanda já foi arquivada e não pode mais ser desfeita.');
+      }
+
+      const movs =
+        movimentacaoIds && movimentacaoIds.length > 0
+          ? await db.getAllAsync<{
+              id: number;
+              credito_id: number;
+              tipo_movimentacao: string;
+              valor: number;
+              quantidade: number;
+            }>(
+              `SELECT id, credito_id, tipo_movimentacao, valor, quantidade
+               FROM movimentacoes_credito
+               WHERE pedido_id = ?
+                 AND id IN (${movimentacaoIds.map(() => '?').join(', ')})
+                 AND tipo_movimentacao IN ('ADICAO_DINHEIRO', 'ADICAO_ITEM')
+                 AND estornada = 0
+               ORDER BY id DESC`,
+              [pedidoId, ...movimentacaoIds]
+            )
+          : await db.getAllAsync<{
+              id: number;
+              credito_id: number;
+              tipo_movimentacao: string;
+              valor: number;
+              quantidade: number;
+            }>(
+              `SELECT id, credito_id, tipo_movimentacao, valor, quantidade
+               FROM movimentacoes_credito
+               WHERE pedido_id = ?
+                 AND tipo_movimentacao IN ('ADICAO_DINHEIRO', 'ADICAO_ITEM')
+                 AND estornada = 0
+               ORDER BY id DESC`,
+              [pedidoId]
+            );
+
+      const agoraIso = new Date().toISOString();
+
+      for (const mov of movs) {
+        const credito = await db.getFirstAsync<{
+          id: number;
+          saldo_valor: number;
+          quantidade_disponivel: number;
+        }>('SELECT id, saldo_valor, quantidade_disponivel FROM creditos WHERE id = ?', [
+          mov.credito_id,
+        ]);
+
+        if (!credito) {
+          throw new Error('Registro de crédito vinculado não encontrado.');
+        }
+
+        if (mov.tipo_movimentacao === 'ADICAO_DINHEIRO') {
+          if (credito.saldo_valor < mov.valor) {
+            throw new Error(
+              'Não é possível estornar esta adição porque parte do saldo já foi utilizada. Estorne o uso primeiro.'
+            );
+          }
+          await db.runAsync(
+            'UPDATE creditos SET saldo_valor = ?, atualizado_em = ? WHERE id = ?',
+            [arredondarMoeda(credito.saldo_valor - mov.valor), agoraIso, credito.id]
+          );
+        } else if (mov.tipo_movimentacao === 'ADICAO_ITEM') {
+          if (credito.quantidade_disponivel < mov.quantidade) {
+            throw new Error(
+              'Não é possível estornar porque parte dessas unidades já foi resgatada. Estorne o resgate primeiro.'
+            );
+          }
+          await db.runAsync(
+            'UPDATE creditos SET quantidade_disponivel = ?, atualizado_em = ? WHERE id = ?',
+            [credito.quantidade_disponivel - mov.quantidade, agoraIso, credito.id]
+          );
+        }
+
+        await db.runAsync('UPDATE movimentacoes_credito SET estornada = 1 WHERE id = ?', [mov.id]);
+      }
+
+      await db.runAsync('UPDATE pedidos SET status_pagamento = 0 WHERE id = ?', [pedidoId]);
+    });
   }
 
   /**

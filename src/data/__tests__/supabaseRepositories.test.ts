@@ -481,4 +481,60 @@ describe('SupabaseCreditoRepository', () => {
       p_movimentacao_id: 99,
     });
   });
+
+  test('SupabaseClienteRepository fecha conta com excedente e desfaz fechamento via RPCs atômicas', async () => {
+    const { client, rpc } = criarSupabaseMock();
+    rpc
+      .mockResolvedValueOnce({
+        data: [
+          {
+            pedido_id: 10,
+            saldo_quitado: '20.00',
+            excedente: '30.00',
+            credito_dinheiro_valor: '6.00',
+            credito_item_quantidade: 6,
+            credito_item_produto_nome: 'Skol 300ml',
+            troco_fisico: '0.00',
+            movimentacao_ids: ['101', '102'],
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: null, error: null });
+
+    const repo = new SupabaseClienteRepository(() => client);
+
+    const res = await repo.fecharContaComExcedente(10, {
+      valorRecebido: 50,
+      modoExcedente: 'CREDITO_ITEM',
+      produtoId: 7,
+      quantidadeItem: 6,
+      destinoResto: 'CREDITO_DINHEIRO',
+    });
+
+    expect(rpc).toHaveBeenNthCalledWith(1, 'rpc_fechar_conta_com_excedente', {
+      p_pedido_id: 10,
+      p_valor_recebido: 50,
+      p_modo_excedente: 'CREDITO_ITEM',
+      p_produto_id: 7,
+      p_quantidade_item: 6,
+      p_destino_resto: 'CREDITO_DINHEIRO',
+    });
+    expect(res).toEqual({
+      pedidoId: 10,
+      saldoQuitado: 20,
+      excedente: 30,
+      creditoDinheiroValor: 6,
+      creditoItemQuantidade: 6,
+      creditoItemProdutoNome: 'Skol 300ml',
+      trocoFisico: 0,
+      movimentacaoIds: [101, 102],
+    });
+
+    await repo.desfazerFechamentoConta(10, [101, 102]);
+    expect(rpc).toHaveBeenNthCalledWith(2, 'rpc_desfazer_fechamento_conta', {
+      p_pedido_id: 10,
+      p_movimentacao_ids: [101, 102],
+    });
+  });
 });

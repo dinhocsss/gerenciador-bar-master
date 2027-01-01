@@ -8,13 +8,10 @@ import {
   AppState,
   ActivityIndicator,
   TouchableOpacity,
-  Modal,
   TextInput,
   Alert,
-  KeyboardAvoidingView,
   ScrollView,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Produto } from '../../domain/entities/Produto';
 import { ControlarCardapioEstoqueUseCase } from '../../domain/usecases/ControlarCardapioEstoqueUseCase';
@@ -25,6 +22,7 @@ import {
   parsearInteiroSeguro,
 } from '../../domain/utils/moeda';
 import { MenuLateral, TelaApp } from '../components/MenuLateral';
+import { ModalFormularioTeclado } from '../components/ModalFormularioTeclado';
 import {
   obterCreditosEmCache,
   obterProdutosEmCache,
@@ -52,7 +50,6 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
   const [salvando, setSalvando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [menuVisivel, setMenuVisivel] = useState(false);
-  const insets = useSafeAreaInsets();
 
   const [nome, setNome] = useState('');
   const [precoTexto, setPrecoTexto] = useState('');
@@ -474,129 +471,115 @@ export const TelaCardapio: React.FC<TelaCardapioProps> = ({
         <Text style={styles.iconeMais}>+</Text>
       </TouchableOpacity>
 
-      <Modal
-        visible={modalVisivel}
-        transparent={true}
-        animationType="fade"
-        statusBarTranslucent={true}
-        onRequestClose={() => {
+      <ModalFormularioTeclado
+        visivel={modalVisivel}
+        variante="centralizado"
+        aoSolicitarFechar={() => {
           if (!salvando) setModalVisivel(false);
         }}
       >
-        <KeyboardAvoidingView style={styles.fundoModal} behavior="padding">
-          <ScrollView
-            style={styles.scrollModalView}
-            contentContainerStyle={[
-              styles.scrollModal,
-              {
-                paddingTop: insets.top + 20,
-                paddingBottom: Math.max(insets.bottom, 24),
-              },
-            ]}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+        <Text style={styles.tituloModal}>
+          {produtoEditando ? 'Editar Produto / Estoque' : 'Novo Produto'}
+        </Text>
+
+        <Text style={styles.labelInput}>Nome do Produto</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Ex: Cracudinha 300ml"
+          placeholderTextColor={colors.textSecondary}
+          value={nome}
+          onChangeText={setNome}
+        />
+
+        <View style={styles.linhaInputsDuplos}>
+          <View style={styles.colunaInput}>
+            <Text style={styles.labelInput}>Preço Unitário (R$)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex: 5,00"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="decimal-pad"
+              value={precoTexto}
+              onChangeText={setPrecoTexto}
+            />
+          </View>
+
+          <View style={styles.colunaInput}>
+            <Text style={styles.labelInput}>Qtd. em Estoque</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex: 48"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="number-pad"
+              value={estoqueTexto}
+              onChangeText={setEstoqueTexto}
+            />
+          </View>
+        </View>
+
+        <Text style={styles.labelInput}>
+          Estoque Mínimo p/ Alerta (Opcional — 0 = sem alerta)
+        </Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Ex: 10 (avisa quando atingir 10 un.)"
+          placeholderTextColor={colors.textSecondary}
+          keyboardType="number-pad"
+          value={estoqueMinimoTexto}
+          onChangeText={setEstoqueMinimoTexto}
+        />
+
+        <Text style={styles.labelInput}>
+          Promoção por Lote (Opcional — ex: 3 por R$ 12,00)
+        </Text>
+        <View style={styles.linhaInputsDuplos}>
+          <View style={styles.colunaInput}>
+            <TextInput
+              style={styles.input}
+              placeholder="Leve X (ex: 3)"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="number-pad"
+              value={qtdPromoTexto}
+              onChangeText={setQtdPromoTexto}
+            />
+          </View>
+
+          <View style={styles.colunaInput}>
+            <TextInput
+              style={styles.input}
+              placeholder="Pague R$ (ex: 12,00)"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="decimal-pad"
+              value={precoPromoTexto}
+              onChangeText={setPrecoPromoTexto}
+            />
+          </View>
+        </View>
+
+        <View style={styles.botoesModal}>
+          <TouchableOpacity
+            style={[styles.botaoModal, styles.botaoCancelar]}
+            disabled={salvando}
+            onPress={() => setModalVisivel(false)}
           >
-            <View style={styles.caixaModal}>
-              <Text style={styles.tituloModal}>
-                {produtoEditando ? 'Editar Produto / Estoque' : 'Novo Produto'}
-              </Text>
+            <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
+          </TouchableOpacity>
 
-              <Text style={styles.labelInput}>Nome do Produto</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: Cracudinha 300ml"
-                value={nome}
-                onChangeText={setNome}
-              />
-
-              <View style={styles.linhaInputsDuplos}>
-                <View style={styles.colunaInput}>
-                  <Text style={styles.labelInput}>Preço Unitário (R$)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Ex: 5,00"
-                    keyboardType="decimal-pad"
-                    value={precoTexto}
-                    onChangeText={setPrecoTexto}
-                  />
-                </View>
-
-                <View style={styles.colunaInput}>
-                  <Text style={styles.labelInput}>Qtd. em Estoque</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Ex: 48"
-                    keyboardType="number-pad"
-                    value={estoqueTexto}
-                    onChangeText={setEstoqueTexto}
-                  />
-                </View>
-              </View>
-
-              <Text style={styles.labelInput}>
-                Estoque Mínimo p/ Alerta (Opcional — 0 = sem alerta)
-              </Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: 10 (avisa quando atingir 10 un.)"
-                placeholderTextColor={colors.textSecondary}
-                keyboardType="number-pad"
-                value={estoqueMinimoTexto}
-                onChangeText={setEstoqueMinimoTexto}
-              />
-
-              <Text style={styles.labelInput}>
-                Promoção por Lote (Opcional — ex: 3 por R$ 12,00)
-              </Text>
-              <View style={styles.linhaInputsDuplos}>
-                <View style={styles.colunaInput}>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Leve X (ex: 3)"
-                    keyboardType="number-pad"
-                    value={qtdPromoTexto}
-                    onChangeText={setQtdPromoTexto}
-                  />
-                </View>
-
-                <View style={styles.colunaInput}>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Pague R$ (ex: 12,00)"
-                    keyboardType="decimal-pad"
-                    value={precoPromoTexto}
-                    onChangeText={setPrecoPromoTexto}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.botoesModal}>
-                <TouchableOpacity
-                  style={[styles.botaoModal, styles.botaoCancelar]}
-                  disabled={salvando}
-                  onPress={() => setModalVisivel(false)}
-                >
-                  <Text style={styles.textoBotaoCancelar}>CANCELAR</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.botaoModal,
-                    styles.botaoSalvar,
-                    salvando && styles.botaoDesabilitado,
-                  ]}
-                  disabled={salvando}
-                  onPress={handleSalvarProduto}
-                >
-                  <Text style={styles.textoBotaoSalvar}>
-                    {salvando ? 'SALVANDO...' : 'SALVAR'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
+          <TouchableOpacity
+            style={[
+              styles.botaoModal,
+              styles.botaoSalvar,
+              salvando && styles.botaoDesabilitado,
+            ]}
+            disabled={salvando}
+            onPress={handleSalvarProduto}
+          >
+            <Text style={styles.textoBotaoSalvar}>
+              {salvando ? 'SALVANDO...' : 'SALVAR'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ModalFormularioTeclado>
     </View>
   );
 };

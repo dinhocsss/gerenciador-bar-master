@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   StyleSheet,
@@ -9,9 +8,7 @@ import {
   ScrollView,
   TextInput,
   Alert,
-  KeyboardAvoidingView,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Cliente } from '../../domain/entities/Cliente';
 import {
   calcularValorAbatimentoSugerido,
@@ -22,7 +19,15 @@ import { ItemPedido } from '../../domain/entities/ItemPedido';
 import { PagamentoParcial } from '../../domain/entities/PagamentoParcial';
 import { Produto } from '../../domain/entities/Produto';
 import { RodadaPurrinha } from '../../domain/entities/RodadaPurrinha';
+import { normalizarChaveCliente } from '../../domain/utils/clienteChave';
 import { formatarDataCurta } from '../../domain/utils/datas';
+import {
+  calcularMaximoUnidadesComExcedente,
+  DestinoRestoFechamento,
+  ModoExcedenteFechamento,
+  OpcoesFechamentoComExcedente,
+  simularFechamentoComExcedente,
+} from '../../domain/utils/fechamentoConta';
 import {
   arredondarMoeda,
   formatarMoeda,
@@ -30,6 +35,7 @@ import {
   parsearDecimalSeguro,
 } from '../../domain/utils/moeda';
 import { colors } from '../../theme/colors';
+import { ModalFormularioTeclado } from './ModalFormularioTeclado';
 
 interface ModalDetalhesClienteProps {
   visivel: boolean;
@@ -53,9 +59,19 @@ interface ModalDetalhesClienteProps {
   aoMarcarPagarDepois: (cliente: Cliente) => Promise<void>;
   aoDesmarcarPagarDepois: (cliente: Cliente) => Promise<void>;
   aoFinalizarConta: (cliente: Cliente) => void;
+  aoFecharContaComExcedente?: (
+    cliente: Cliente,
+    opcoes: OpcoesFechamentoComExcedente
+  ) => Promise<void>;
 }
 
-type ModoModal = 'DETALHES' | 'ADICAO' | 'PARCIAL' | 'USAR_CREDITO' | 'GUARDAR_ITEM';
+type ModoModal =
+  | 'DETALHES'
+  | 'ADICAO'
+  | 'PARCIAL'
+  | 'USAR_CREDITO'
+  | 'GUARDAR_ITEM'
+  | 'FECHAR_CONTA';
 
 export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
   visivel,
@@ -75,6 +91,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
   aoMarcarPagarDepois,
   aoDesmarcarPagarDepois,
   aoFinalizarConta,
+  aoFecharContaComExcedente,
 }) => {
   const [modoModal, setModoModal] = useState<ModoModal>('DETALHES');
   const [termoBusca, setTermoBusca] = useState('');
@@ -84,8 +101,34 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
   const [valorCreditoTexto, setValorCreditoTexto] = useState('');
   const [itemParaGuardar, setItemParaGuardar] = useState<ItemPedido | null>(null);
   const [qtdParaGuardar, setQtdParaGuardar] = useState(1);
+  const [valorRecebidoTexto, setValorRecebidoTexto] = useState('');
+  const [modoExcedente, setModoExcedente] =
+    useState<ModoExcedenteFechamento>('CREDITO_DINHEIRO');
+  const [buscaProdutoCredito, setBuscaProdutoCredito] = useState('');
+  const [produtoCreditoSelecionado, setProdutoCreditoSelecionado] = useState<Produto | null>(
+    null
+  );
+  const [qtdCreditoItem, setQtdCreditoItem] = useState(1);
+  const [destinoResto, setDestinoResto] = useState<DestinoRestoFechamento>('CREDITO_DINHEIRO');
   const [enviando, setEnviando] = useState(false);
-  const insets = useSafeAreaInsets();
+
+  const scrollParcialRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollFechamentoRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const rolarScrollParaFim = (ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>) => {
+    setTimeout(() => {
+      ref.current?.scrollToEnd({ animated: true });
+    }, 120);
+  };
+
+  useEffect(() => {
+    if (
+      visivel &&
+      (modoModal === 'PARCIAL' || modoModal === 'USAR_CREDITO' || modoModal === 'GUARDAR_ITEM')
+    ) {
+      rolarScrollParaFim(scrollParcialRef);
+    }
+  }, [visivel, modoModal]);
 
   if (!cliente) return null;
 
@@ -198,6 +241,12 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
     const valorNumerico = parsearDecimalSeguro(valorParcialTexto);
     if (Number.isNaN(valorNumerico) || valorNumerico <= 0) {
       Alert.alert('Atenção', 'Informe um valor válido maior que zero (ex: 20,00).');
+      return;
+    }
+
+    if (valorNumerico > saldoRestante && aoFecharContaComExcedente) {
+      setValorParcialTexto('');
+      abrirFecharConta(formatarValor(valorNumerico));
       return;
     }
 
@@ -405,31 +454,116 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
     }
   };
 
+  const abrirFecharConta = (valorInicialTexto?: string) => {
+    aoBuscarProduto('');
+    setValorRecebidoTexto(valorInicialTexto ?? formatarValor(saldoRestante));
+    setModoExcedente('CREDITO_DINHEIRO');
+    setBuscaProdutoCredito('');
+    setProdutoCreditoSelecionado(null);
+    setQtdCreditoItem(1);
+    setDestinoResto('CREDITO_DINHEIRO');
+    setModoModal('FECHAR_CONTA');
+  };
+
+  const valorRecebidoNumero = parsearDecimalSeguro(valorRecebidoTexto);
+  const excedentePreview =
+    !Number.isNaN(valorRecebidoNumero) && valorRecebidoNumero > saldoRestante
+      ? arredondarMoeda(valorRecebidoNumero - saldoRestante)
+      : 0;
+
+  const produtoCreditoAtual = produtoCreditoSelecionado
+    ? (produtosCardapio.find((p) => p.getId() === produtoCreditoSelecionado.getId()) ??
+      produtoCreditoSelecionado)
+    : null;
+
+  const maxUnidadesCreditoAtual =
+    produtoCreditoAtual && excedentePreview > 0
+      ? calcularMaximoUnidadesComExcedente(produtoCreditoAtual, excedentePreview)
+      : 0;
+
+  const qtdCreditoEfetiva =
+    maxUnidadesCreditoAtual > 0 ? Math.min(Math.max(1, qtdCreditoItem), maxUnidadesCreditoAtual) : 0;
+
+  const simulacaoFechamento = simularFechamentoComExcedente({
+    saldoRestante,
+    valorRecebido: valorRecebidoNumero,
+    modoExcedente: excedentePreview > 0 ? modoExcedente : 'NENHUM',
+    produto: produtoCreditoAtual,
+    quantidadeItem: qtdCreditoEfetiva,
+    destinoResto,
+  });
+
+  const produtosFiltradosParaCredito = produtosCardapio.filter((p) => {
+    const filtro = normalizarChaveCliente(buscaProdutoCredito);
+    if (!filtro) return true;
+    return normalizarChaveCliente(p.getNome()).includes(filtro);
+  });
+
+  const handleSelecionarProdutoCredito = (prod: Produto) => {
+    setProdutoCreditoSelecionado(prod);
+    const maxQtd = calcularMaximoUnidadesComExcedente(prod, excedentePreview);
+    setQtdCreditoItem(Math.max(1, maxQtd));
+  };
+
+  const handleConfirmarFechamento = async () => {
+    if (enviando) return;
+    if (!simulacaoFechamento.valido) {
+      Alert.alert(
+        'Atenção',
+        simulacaoFechamento.erroValidacao ?? 'Verifique os dados do fechamento.'
+      );
+      return;
+    }
+
+    if (!aoFecharContaComExcedente) {
+      aoFecharModal();
+      aoFinalizarConta(cliente);
+      return;
+    }
+
+    const opcoes: OpcoesFechamentoComExcedente =
+      simulacaoFechamento.excedente <= 0
+        ? {
+            valorRecebido: simulacaoFechamento.valorRecebido,
+            modoExcedente: 'NENHUM',
+          }
+        : modoExcedente === 'CREDITO_ITEM'
+          ? {
+              valorRecebido: simulacaoFechamento.valorRecebido,
+              modoExcedente: 'CREDITO_ITEM',
+              produtoId: produtoCreditoAtual?.getId() ?? null,
+              quantidadeItem: qtdCreditoEfetiva,
+              destinoResto: simulacaoFechamento.resto > 0 ? destinoResto : 'TROCO_FISICO',
+            }
+          : {
+              valorRecebido: simulacaoFechamento.valorRecebido,
+              modoExcedente,
+            };
+
+    setEnviando(true);
+    try {
+      await aoFecharContaComExcedente(cliente, opcoes);
+      setModoModal('DETALHES');
+      aoFecharModal();
+    } finally {
+      setEnviando(false);
+    }
+  };
+
   const modoCompacto =
     modoModal === 'PARCIAL' || modoModal === 'USAR_CREDITO' || modoModal === 'GUARDAR_ITEM';
 
   return (
-    <Modal
-      visible={visivel}
-      animationType="slide"
-      transparent={true}
-      statusBarTranslucent={true}
-      onRequestClose={() => {
+    <ModalFormularioTeclado
+      visivel={visivel}
+      variante="inferior"
+      cheio={!modoCompacto}
+      margemTopoFechado={modoModal === 'DETALHES' ? 44 : 20}
+      aoSolicitarFechar={() => {
         if (!enviando) aoFecharModal();
       }}
     >
-      <KeyboardAvoidingView style={styles.fundoEscuro} behavior="padding">
-        <View
-          style={[
-            styles.containerModal,
-            modoCompacto ? styles.containerModalParcial : styles.containerModalCheio,
-            {
-              marginTop: insets.top + (modoModal === 'DETALHES' ? 44 : 20),
-              paddingBottom: Math.max(insets.bottom, 16),
-            },
-          ]}
-        >
-          <View style={styles.cabecalho}>
+      <View style={styles.cabecalho}>
             <View style={styles.cabecalhoInfo}>
               <Text style={styles.tituloCliente} numberOfLines={1}>
                 {cliente.getNome()}
@@ -733,8 +867,12 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                     style={[styles.botao, styles.botaoFinalizarConta]}
                     disabled={enviando}
                     onPress={() => {
-                      aoFecharModal();
-                      aoFinalizarConta(cliente);
+                      if (aoFecharContaComExcedente) {
+                        abrirFecharConta();
+                      } else {
+                        aoFecharModal();
+                        aoFinalizarConta(cliente);
+                      }
                     }}
                   >
                     <Text style={styles.textoBotaoFinalizar}>✓ PAGO</Text>
@@ -744,9 +882,366 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
             </View>
           )}
 
+          {modoModal === 'FECHAR_CONTA' && (
+            <View style={styles.conteudo}>
+              <ScrollView
+                ref={scrollFechamentoRef}
+                style={styles.scrollDetalhes}
+                contentContainerStyle={styles.scrollFechamento}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={styles.subtituloSecao}>Fechar Conta</Text>
+
+                <View style={styles.cardSaldoAtual}>
+                  <Text style={styles.labelSaldoAtual}>Saldo restante da comanda</Text>
+                  <Text style={styles.valorSaldoAtual}>{formatarMoeda(saldoRestante)}</Text>
+                </View>
+
+                <View style={styles.linhaLabelFechamento}>
+                  <Text style={styles.labelInputParcial}>Valor recebido agora (R$)</Text>
+                  {valorRecebidoTexto !== formatarValor(saldoRestante) && (
+                    <TouchableOpacity
+                      style={styles.chipValorExato}
+                      disabled={enviando}
+                      onPress={() => setValorRecebidoTexto(formatarValor(saldoRestante))}
+                    >
+                      <Text style={styles.textoChipValorExato}>Valor exato</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                <TextInput
+                  style={styles.inputFecharConta}
+                  placeholder={formatarValor(saldoRestante)}
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="decimal-pad"
+                  value={valorRecebidoTexto}
+                  onChangeText={setValorRecebidoTexto}
+                  autoFocus={true}
+                  returnKeyType="done"
+                />
+
+                {!Number.isNaN(valorRecebidoNumero) && valorRecebidoNumero < saldoRestante && (
+                  <View style={styles.caixaAvisoMenor}>
+                    <Text style={styles.textoAvisoMenor}>
+                      Valor menor que o saldo restante ({formatarMoeda(saldoRestante)}).
+                    </Text>
+                    {valorRecebidoNumero > 0 && (
+                      <TouchableOpacity
+                        style={styles.botaoIrParaParcial}
+                        disabled={enviando}
+                        onPress={() => {
+                          setValorParcialTexto(formatarValor(valorRecebidoNumero));
+                          setModoModal('PARCIAL');
+                        }}
+                      >
+                        <Text style={styles.textoBotaoIrParaParcial}>
+                          REGISTRAR COMO PAGAMENTO PARCIAL
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+
+                {!Number.isNaN(valorRecebidoNumero) &&
+                  valorRecebidoNumero >= saldoRestante &&
+                  excedentePreview === 0 && (
+                    <View style={styles.caixaPagamentoExato}>
+                      <Text style={styles.textoPagamentoExato}>
+                        ✓ Pagamento exato — a comanda será fechada sem troco ou crédito.
+                      </Text>
+                    </View>
+                  )}
+
+                {excedentePreview > 0 && (
+                  <View style={styles.blocoExcedente}>
+                    <View style={styles.cabecalhoExcedente}>
+                      <Text style={styles.labelExcedente}>EXCEDENTE / TROCO</Text>
+                      <Text style={styles.valorExcedente}>
+                        {formatarMoeda(excedentePreview)}
+                      </Text>
+                    </View>
+
+                    <Text style={styles.labelEscolhaExcedente}>O que fazer com este valor?</Text>
+
+                    <View style={styles.listaOpcoesExcedente}>
+                      <TouchableOpacity
+                        style={[
+                          styles.opcaoExcedente,
+                          modoExcedente === 'CREDITO_DINHEIRO' && styles.opcaoExcedenteAtiva,
+                        ]}
+                        disabled={enviando}
+                        onPress={() => setModoExcedente('CREDITO_DINHEIRO')}
+                      >
+                        <Text
+                          style={[
+                            styles.textoOpcaoExcedente,
+                            modoExcedente === 'CREDITO_DINHEIRO' &&
+                              styles.textoOpcaoExcedenteAtiva,
+                          ]}
+                        >
+                          💵 Crédito em dinheiro
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          styles.opcaoExcedente,
+                          modoExcedente === 'CREDITO_ITEM' && styles.opcaoExcedenteAtiva,
+                        ]}
+                        disabled={enviando}
+                        onPress={() => setModoExcedente('CREDITO_ITEM')}
+                      >
+                        <Text
+                          style={[
+                            styles.textoOpcaoExcedente,
+                            modoExcedente === 'CREDITO_ITEM' && styles.textoOpcaoExcedenteAtiva,
+                          ]}
+                        >
+                          🍺 Crédito em item
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          styles.opcaoExcedente,
+                          modoExcedente === 'TROCO_FISICO' && styles.opcaoExcedenteAtiva,
+                        ]}
+                        disabled={enviando}
+                        onPress={() => setModoExcedente('TROCO_FISICO')}
+                      >
+                        <Text
+                          style={[
+                            styles.textoOpcaoExcedente,
+                            modoExcedente === 'TROCO_FISICO' && styles.textoOpcaoExcedenteAtiva,
+                          ]}
+                        >
+                          🤝 Devolver troco na hora (sem crédito)
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {modoExcedente === 'CREDITO_DINHEIRO' && (
+                      <View style={styles.caixaResumoExcedente}>
+                        <Text style={styles.textoResumoExcedente}>
+                          {formatarMoeda(excedentePreview)} serão adicionados ao crédito em
+                          dinheiro de {cliente.getNome()}.
+                        </Text>
+                      </View>
+                    )}
+
+                    {modoExcedente === 'TROCO_FISICO' && (
+                      <View style={styles.caixaResumoExcedenteNeutro}>
+                        <Text style={styles.textoResumoExcedenteNeutro}>
+                          Devolver {formatarMoeda(excedentePreview)} em espécie ao cliente agora.
+                          Nenhum crédito será salvo.
+                        </Text>
+                      </View>
+                    )}
+
+                    {modoExcedente === 'CREDITO_ITEM' && (
+                      <View style={styles.secaoCreditoItem}>
+                        <TextInput
+                          style={styles.inputBuscaProdutoCredito}
+                          placeholder="Filtrar produto do cardápio..."
+                          placeholderTextColor={colors.textSecondary}
+                          value={buscaProdutoCredito}
+                          onChangeText={setBuscaProdutoCredito}
+                          onFocus={() => rolarScrollParaFim(scrollFechamentoRef)}
+                        />
+
+                        {produtosFiltradosParaCredito.length === 0 ? (
+                          <Text style={styles.textoVazioPequeno}>
+                            Nenhum produto encontrado no cardápio.
+                          </Text>
+                        ) : (
+                          <View style={styles.listaProdutosCredito}>
+                            {produtosFiltradosParaCredito.map((prod) => {
+                              const selecionado = produtoCreditoAtual?.getId() === prod.getId();
+                              const maxQtd = calcularMaximoUnidadesComExcedente(
+                                prod,
+                                excedentePreview
+                              );
+
+                              return (
+                                <TouchableOpacity
+                                  key={String(prod.getId())}
+                                  style={[
+                                    styles.itemProdutoCredito,
+                                    selecionado && styles.itemProdutoCreditoSelecionado,
+                                    maxQtd <= 0 && styles.itemProdutoCreditoInsuficiente,
+                                  ]}
+                                  disabled={enviando}
+                                  onPress={() => handleSelecionarProdutoCredito(prod)}
+                                >
+                                  <View style={styles.infoProdutoCredito}>
+                                    <Text style={styles.nomeProdutoCredito}>{prod.getNome()}</Text>
+                                    <Text style={styles.precoProdutoCredito}>
+                                      {formatarMoeda(prod.getPreco())}
+                                      {prod.temPromocaoAtiva()
+                                        ? ` • Promo ${prod.getQtdPromocao()} por ${formatarMoeda(prod.getPrecoPromocao())}`
+                                        : ''}
+                                    </Text>
+                                  </View>
+                                  <Text
+                                    style={[
+                                      styles.badgeMaxUnidades,
+                                      maxQtd <= 0 && styles.badgeMaxUnidadesZero,
+                                    ]}
+                                  >
+                                    {maxQtd > 0 ? `até ${maxQtd} un.` : 'insuficiente'}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        )}
+
+                        {produtoCreditoAtual && maxUnidadesCreditoAtual > 0 && (
+                          <View style={styles.blocoAjusteItemCredito}>
+                            <View style={styles.painelQuantidade}>
+                              <Text style={styles.labelQuantidade}>
+                                {produtoCreditoAtual.getNome()} (máx. {maxUnidadesCreditoAtual}):
+                              </Text>
+                              <View style={styles.controlesQuantidade}>
+                                <TouchableOpacity
+                                  style={[
+                                    styles.botaoQtd,
+                                    qtdCreditoEfetiva <= 1 && styles.botaoDesabilitado,
+                                  ]}
+                                  disabled={enviando || qtdCreditoEfetiva <= 1}
+                                  onPress={() => setQtdCreditoItem(Math.max(1, qtdCreditoEfetiva - 1))}
+                                >
+                                  <Text style={styles.textoBotaoQtd}>-</Text>
+                                </TouchableOpacity>
+                                <Text style={styles.valorQuantidade}>{qtdCreditoEfetiva}</Text>
+                                <TouchableOpacity
+                                  style={[
+                                    styles.botaoQtd,
+                                    qtdCreditoEfetiva >= maxUnidadesCreditoAtual &&
+                                      styles.botaoDesabilitado,
+                                  ]}
+                                  disabled={
+                                    enviando || qtdCreditoEfetiva >= maxUnidadesCreditoAtual
+                                  }
+                                  onPress={() =>
+                                    setQtdCreditoItem(
+                                      Math.min(maxUnidadesCreditoAtual, qtdCreditoEfetiva + 1)
+                                    )
+                                  }
+                                >
+                                  <Text style={styles.textoBotaoQtd}>+</Text>
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+
+                            <View style={styles.caixaResumoExcedente}>
+                              <Text style={styles.textoResumoExcedente}>
+                                {qtdCreditoEfetiva}x {produtoCreditoAtual.getNome()} ={' '}
+                                {formatarMoeda(simulacaoFechamento.valorConvertidoEmItens)}
+                              </Text>
+                              <Text style={styles.textoNotaEstoqueCredito}>
+                                O estoque da geladeira não baixa agora (só no resgate futuro).
+                              </Text>
+                            </View>
+
+                            {simulacaoFechamento.resto > 0 && (
+                              <View style={styles.blocoRestoFechamento}>
+                                <Text style={styles.tituloRestoFechamento}>
+                                  Sobram {formatarMoeda(simulacaoFechamento.resto)} de resto. Como
+                                  tratar?
+                                </Text>
+                                <View style={styles.linhaOpcoesResto}>
+                                  <TouchableOpacity
+                                    style={[
+                                      styles.opcaoResto,
+                                      destinoResto === 'CREDITO_DINHEIRO' &&
+                                        styles.opcaoRestoAtiva,
+                                    ]}
+                                    disabled={enviando}
+                                    onPress={() => setDestinoResto('CREDITO_DINHEIRO')}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.textoOpcaoResto,
+                                        destinoResto === 'CREDITO_DINHEIRO' &&
+                                          styles.textoOpcaoRestoAtiva,
+                                      ]}
+                                    >
+                                      💵 Crédito em dinheiro
+                                    </Text>
+                                  </TouchableOpacity>
+
+                                  <TouchableOpacity
+                                    style={[
+                                      styles.opcaoResto,
+                                      destinoResto === 'TROCO_FISICO' && styles.opcaoRestoAtiva,
+                                    ]}
+                                    disabled={enviando}
+                                    onPress={() => setDestinoResto('TROCO_FISICO')}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.textoOpcaoResto,
+                                        destinoResto === 'TROCO_FISICO' &&
+                                          styles.textoOpcaoRestoAtiva,
+                                      ]}
+                                    >
+                                      🤝 Troco físico
+                                    </Text>
+                                  </TouchableOpacity>
+                                </View>
+                              </View>
+                            )}
+                          </View>
+                        )}
+
+                        {produtoCreditoAtual && maxUnidadesCreditoAtual <= 0 && (
+                          <View style={styles.caixaAvisoMenor}>
+                            <Text style={styles.textoAvisoMenor}>
+                              {simulacaoFechamento.erroValidacao}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                )}
+              </ScrollView>
+
+              <View style={styles.botoesAcao}>
+                <TouchableOpacity
+                  style={[styles.botao, styles.botaoVoltar]}
+                  disabled={enviando}
+                  onPress={() => setModoModal('DETALHES')}
+                >
+                  <Text style={styles.textoBotaoVoltar}>VOLTAR</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.botao,
+                    styles.botaoFinalizarConta,
+                    (enviando || !simulacaoFechamento.valido) && styles.botaoDesabilitado,
+                  ]}
+                  disabled={enviando || !simulacaoFechamento.valido}
+                  onPress={() => {
+                    void handleConfirmarFechamento();
+                  }}
+                >
+                  <Text style={styles.textoBotaoFinalizar}>
+                    {enviando ? 'FECHANDO...' : 'CONFIRMAR FECHAMENTO'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
           {modoModal === 'PARCIAL' && (
             <View style={styles.conteudoParcial}>
               <ScrollView
+                ref={scrollParcialRef}
                 style={styles.scrollParcialView}
                 contentContainerStyle={styles.scrollParcial}
                 keyboardShouldPersistTaps="handled"
@@ -767,6 +1262,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                   value={valorParcialTexto}
                   onChangeText={setValorParcialTexto}
                   autoFocus={true}
+                  onFocus={() => rolarScrollParaFim(scrollParcialRef)}
                   returnKeyType="done"
                   onSubmitEditing={() => {
                     void handleConfirmarPagamentoParcial();
@@ -816,6 +1312,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
           {modoModal === 'USAR_CREDITO' && (
             <View style={styles.conteudoParcial}>
               <ScrollView
+                ref={scrollParcialRef}
                 style={styles.scrollParcialView}
                 contentContainerStyle={styles.scrollParcial}
                 keyboardShouldPersistTaps="handled"
@@ -844,6 +1341,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                   value={valorCreditoTexto}
                   onChangeText={setValorCreditoTexto}
                   autoFocus={true}
+                  onFocus={() => rolarScrollParaFim(scrollParcialRef)}
                   returnKeyType="done"
                   onSubmitEditing={() => {
                     void handleConfirmarUsarCredito();
@@ -896,6 +1394,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
           {modoModal === 'GUARDAR_ITEM' && itemParaGuardar && (
             <View style={styles.conteudoParcial}>
               <ScrollView
+                ref={scrollParcialRef}
                 style={styles.scrollParcialView}
                 contentContainerStyle={styles.scrollParcial}
                 keyboardShouldPersistTaps="handled"
@@ -978,6 +1477,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                 <TextInput
                   style={styles.inputPesquisa}
                   placeholder="Digite o nome do produto..."
+                  placeholderTextColor={colors.textSecondary}
                   value={termoBusca}
                   onChangeText={handleDigitarBusca}
                   autoFocus={true}
@@ -989,6 +1489,7 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
                 data={produtosCardapio}
                 keyExtractor={(prod) => String(prod.getId())}
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
                 ListEmptyComponent={
                   <Text style={styles.textoVazio}>Nenhum produto encontrado.</Text>
                 }
@@ -1111,36 +1612,17 @@ export const ModalDetalhesCliente: React.FC<ModalDetalhesClienteProps> = ({
               </View>
             </View>
           )}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </ModalFormularioTeclado>
   );
 };
 
 const styles = StyleSheet.create({
-  fundoEscuro: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  containerModal: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-  },
-  containerModalCheio: {
-    flex: 1,
-  },
-  containerModalParcial: {
-    flexShrink: 1,
-    maxHeight: '90%',
-  },
   cabecalho: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexShrink: 0,
+    minHeight: 40,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     paddingBottom: 12,
@@ -1188,6 +1670,7 @@ const styles = StyleSheet.create({
   },
   conteudo: {
     flex: 1,
+    minHeight: 0,
     justifyContent: 'space-between',
   },
   scrollDetalhes: {
@@ -1508,6 +1991,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   rodapeComanda: {
+    flexShrink: 0,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingTop: 10,
@@ -1576,12 +2060,15 @@ const styles = StyleSheet.create({
   botoesAcao: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    flexShrink: 0,
     gap: 8,
     marginTop: 6,
   },
   botao: {
     flex: 1,
-    paddingVertical: 13,
+    flexShrink: 0,
+    minHeight: 46,
+    paddingVertical: 12,
     paddingHorizontal: 6,
     borderRadius: 8,
     alignItems: 'center',
@@ -1619,6 +2106,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   scrollParcialView: {
+    flexShrink: 1,
     flexGrow: 0,
   },
   scrollParcial: {
@@ -1627,6 +2115,7 @@ const styles = StyleSheet.create({
   },
   listaBusca: {
     flex: 1,
+    minHeight: 0,
   },
   cardSaldoAtual: {
     backgroundColor: colors.background,
@@ -1680,6 +2169,8 @@ const styles = StyleSheet.create({
   barraPesquisaContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
+    minHeight: 46,
     backgroundColor: colors.background,
     borderRadius: 8,
     paddingHorizontal: 12,
@@ -1694,6 +2185,7 @@ const styles = StyleSheet.create({
   inputPesquisa: {
     flex: 1,
     height: 44,
+    paddingVertical: 0,
     fontSize: 16,
     color: colors.textPrimary,
   },
@@ -1769,6 +2261,7 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
   painelQuantidade: {
+    flexShrink: 0,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
@@ -1827,5 +2320,276 @@ const styles = StyleSheet.create({
   textoBotaoConfirmar: {
     color: colors.onPrimary,
     fontWeight: 'bold',
+  },
+  scrollFechamento: {
+    paddingBottom: 16,
+  },
+  linhaLabelFechamento: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  chipValorExato: {
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  textoChipValorExato: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: colors.onPrimary,
+  },
+  inputFecharConta: {
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    height: 50,
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: colors.textPrimary,
+    backgroundColor: colors.surface,
+    marginBottom: 12,
+  },
+  caixaAvisoMenor: {
+    backgroundColor: colors.warningSoft,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+  },
+  textoAvisoMenor: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.warning,
+  },
+  botaoIrParaParcial: {
+    marginTop: 10,
+    backgroundColor: colors.primary,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  textoBotaoIrParaParcial: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: colors.onPrimary,
+  },
+  caixaPagamentoExato: {
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: colors.successBorder,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+  },
+  textoPagamentoExato: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.success,
+  },
+  blocoExcedente: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+  },
+  cabecalhoExcedente: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  labelExcedente: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: colors.textSecondary,
+    letterSpacing: 0.4,
+  },
+  valorExcedente: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: colors.success,
+  },
+  labelEscolhaExcedente: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    marginBottom: 8,
+  },
+  listaOpcoesExcedente: {
+    gap: 8,
+    marginBottom: 10,
+  },
+  opcaoExcedente: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  opcaoExcedenteAtiva: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+  },
+  textoOpcaoExcedente: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  textoOpcaoExcedenteAtiva: {
+    fontWeight: 'bold',
+    color: colors.onPrimary,
+  },
+  caixaResumoExcedente: {
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: colors.successBorder,
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 4,
+  },
+  textoResumoExcedente: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.success,
+  },
+  textoNotaEstoqueCredito: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  caixaResumoExcedenteNeutro: {
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 4,
+  },
+  textoResumoExcedenteNeutro: {
+    fontSize: 13,
+    color: colors.textPrimary,
+  },
+  secaoCreditoItem: {
+    marginTop: 4,
+  },
+  inputBuscaProdutoCredito: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 10,
+    height: 40,
+    fontSize: 14,
+    color: colors.textPrimary,
+    marginBottom: 8,
+  },
+  textoVazioPequeno: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    paddingVertical: 12,
+  },
+  listaProdutosCredito: {
+    gap: 6,
+    marginBottom: 10,
+  },
+  itemProdutoCredito: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    padding: 10,
+    gap: 8,
+  },
+  itemProdutoCreditoSelecionado: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+  },
+  itemProdutoCreditoInsuficiente: {
+    opacity: 0.55,
+  },
+  infoProdutoCredito: {
+    flex: 1,
+  },
+  nomeProdutoCredito: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: colors.textPrimary,
+  },
+  precoProdutoCredito: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  badgeMaxUnidades: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: colors.success,
+  },
+  badgeMaxUnidadesZero: {
+    color: colors.danger,
+  },
+  blocoAjusteItemCredito: {
+    gap: 8,
+  },
+  blocoRestoFechamento: {
+    backgroundColor: colors.warningSoft,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    borderRadius: 8,
+    padding: 10,
+  },
+  tituloRestoFechamento: {
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: colors.warning,
+    marginBottom: 8,
+  },
+  linhaOpcoesResto: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  opcaoResto: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  opcaoRestoAtiva: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  textoOpcaoResto: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  textoOpcaoRestoAtiva: {
+    fontWeight: 'bold',
+    color: colors.onPrimary,
   },
 });

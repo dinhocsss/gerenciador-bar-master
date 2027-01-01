@@ -67,8 +67,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior="padding"
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : insets.top}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={0}
     >
       <ScrollView
         style={styles.scroll}

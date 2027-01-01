@@ -9,6 +9,10 @@ import {
   IClienteRepository,
   ResultadoMovimentacaoEstoque,
 } from '../../domain/repositories/IClienteRepository';
+import {
+  OpcoesFechamentoComExcedente,
+  ResultadoFechamentoConta,
+} from '../../domain/utils/fechamentoConta';
 import { getSupabaseClient } from './supabaseClient';
 import { lancarErroSupabase } from './supabaseError';
 
@@ -85,6 +89,17 @@ interface RpcMovimentacaoEstoqueRow {
   produto_nome: string;
   estoque_anterior: number | string;
   estoque_atual: number | string;
+}
+
+interface RpcFecharContaComExcedenteRow {
+  pedido_id: number | string;
+  saldo_quitado: number | string;
+  excedente: number | string;
+  credito_dinheiro_valor: number | string;
+  credito_item_quantidade: number | string;
+  credito_item_produto_nome: string | null;
+  troco_fisico: number | string;
+  movimentacao_ids: (number | string)[] | null;
 }
 
 function desembrulharRelacao<T>(valor: T | T[] | null | undefined): T | null {
@@ -436,6 +451,59 @@ export class SupabaseClienteRepository implements IClienteRepository {
 
     if (error) {
       await lancarErroSupabase(supabase, error, 'Erro ao atualizar status da comanda.');
+    }
+  }
+
+  public async fecharContaComExcedente(
+    pedidoId: number,
+    opcoes: OpcoesFechamentoComExcedente
+  ): Promise<ResultadoFechamentoConta> {
+    const supabase = this.obterCliente();
+    const { data, error } = await supabase.rpc('rpc_fechar_conta_com_excedente', {
+      p_pedido_id: pedidoId,
+      p_valor_recebido: opcoes.valorRecebido,
+      p_modo_excedente: opcoes.modoExcedente,
+      p_produto_id: opcoes.produtoId ?? null,
+      p_quantidade_item: opcoes.quantidadeItem ?? 0,
+      p_destino_resto: opcoes.destinoResto ?? 'TROCO_FISICO',
+    });
+
+    if (error) {
+      await lancarErroSupabase(supabase, error, 'Erro ao fechar conta e registrar crédito.');
+    }
+
+    const row = extrairPrimeiroRegistroRpc<RpcFecharContaComExcedenteRow>(
+      data as RpcFecharContaComExcedenteRow | RpcFecharContaComExcedenteRow[] | null
+    );
+    if (!row) {
+      throw new Error('Não foi possível confirmar o fechamento da conta.');
+    }
+
+    return {
+      pedidoId: Number(row.pedido_id),
+      saldoQuitado: Number(row.saldo_quitado),
+      excedente: Number(row.excedente),
+      creditoDinheiroValor: Number(row.credito_dinheiro_valor),
+      creditoItemQuantidade: Number(row.credito_item_quantidade),
+      creditoItemProdutoNome: row.credito_item_produto_nome ?? null,
+      trocoFisico: Number(row.troco_fisico),
+      movimentacaoIds: (row.movimentacao_ids ?? []).map((id) => Number(id)),
+    };
+  }
+
+  public async desfazerFechamentoConta(
+    pedidoId: number,
+    movimentacaoIds?: number[]
+  ): Promise<void> {
+    const supabase = this.obterCliente();
+    const { error } = await supabase.rpc('rpc_desfazer_fechamento_conta', {
+      p_pedido_id: pedidoId,
+      p_movimentacao_ids:
+        movimentacaoIds && movimentacaoIds.length > 0 ? movimentacaoIds : null,
+    });
+
+    if (error) {
+      await lancarErroSupabase(supabase, error, 'Erro ao desfazer fechamento da conta.');
     }
   }
 

@@ -1,6 +1,10 @@
 import { Cliente } from '../entities/Cliente';
 import { PagamentoParcial } from '../entities/PagamentoParcial';
 import { RodadaPurrinha } from '../entities/RodadaPurrinha';
+import {
+  OpcoesFechamentoComExcedente,
+  ResultadoFechamentoConta,
+} from '../utils/fechamentoConta';
 
 export interface ResultadoMovimentacaoEstoque {
   produtoNome: string;
@@ -34,6 +38,11 @@ export interface IClienteRepository {
   removerJogadorDoPlacar(chaveClienteNormalizada: string): Promise<void>;
   limparPlacarContasFechadas(): Promise<number>;
   atualizarStatusPagamento(pedidoId: number, pago: boolean): Promise<void>;
+  fecharContaComExcedente(
+    pedidoId: number,
+    opcoes: OpcoesFechamentoComExcedente
+  ): Promise<ResultadoFechamentoConta>;
+  desfazerFechamentoConta(pedidoId: number, movimentacaoIds?: number[]): Promise<void>;
   removerPedidoDefinitivamente(pedidoId: number): Promise<void>;
   limparPedidosPendentesArquivamento?(): Promise<number>;
 }
